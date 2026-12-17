@@ -5,6 +5,7 @@ struct GarageView: View {
     @EnvironmentObject var data: AppData
     @State private var showAdd = false
     @State private var editing: Vehicle?
+    @State private var pendingDeleteIDs: [UUID]?
 
     private var activeOdometer: Double { data.vehicles.map(\.odometerKm).max() ?? 0 }
 
@@ -19,6 +20,8 @@ struct GarageView: View {
                                     Text(v.name).foregroundStyle(.primary)
                                     Spacer()
                                     Text("\(Int(v.odometerKm)) km").foregroundStyle(.secondary)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption).foregroundStyle(.tertiary)
                                 }
                                 ComplianceLabel(kind: "PUC", date: v.pucExpiry)
                                 ComplianceLabel(kind: "Insurance", date: v.insuranceExpiry)
@@ -28,7 +31,9 @@ struct GarageView: View {
                 }
                 Section("Maintenance log") {
                     if data.maintenance.isEmpty {
-                        Text("No entries yet.").foregroundStyle(.secondary)
+                        Label("No maintenance logged yet — tap + after your first service.",
+                              systemImage: "wrench.and.screwdriver")
+                            .foregroundStyle(.secondary)
                     }
                     ForEach(data.maintenance.sorted { $0.date > $1.date }) { m in
                         VStack(alignment: .leading) {
@@ -38,22 +43,42 @@ struct GarageView: View {
                             if let interval = m.intervalKm {
                                 let due = m.odometerKm + interval
                                 let overdue = activeOdometer >= due
-                                Text(overdue ? "⚠️ Service due (was \(Int(due)) km)" : "Next at \(Int(due)) km")
-                                    .font(.caption2).foregroundStyle(overdue ? .orange : .secondary)
+                                Label(overdue ? "Service due (was \(Int(due)) km)" : "Next at \(Int(due)) km",
+                                      systemImage: overdue ? "exclamationmark.triangle.fill" : "wrench.and.screwdriver")
+                                    .font(DesignTokens.Typography.status)
+                                    .foregroundStyle(overdue ? DesignTokens.Colour.warning : .secondary)
                             }
-                            if !m.notes.isEmpty { Text(m.notes).font(.caption2).foregroundStyle(.secondary) }
+                            if !m.notes.isEmpty { Text(m.notes).font(.caption).foregroundStyle(.secondary) }
                         }
                     }
                     .onDelete { idx in
                         let sorted = data.maintenance.sorted { $0.date > $1.date }
-                        idx.map { sorted[$0].id }.forEach { id in data.maintenance.removeAll { $0.id == id } }
+                        pendingDeleteIDs = idx.map { sorted[$0].id }
                     }
                 }
             }
             .navigationTitle("Garage")
-            .toolbar { Button { showAdd = true } label: { Image(systemName: "plus") } }
+            .toolbar {
+                Button { showAdd = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Log maintenance")
+            }
             .sheet(isPresented: $showAdd) { AddMaintenanceSheet() }
             .sheet(item: $editing) { v in VehicleEditSheet(vehicle: v) }
+            .confirmationDialog("Delete maintenance entry?",
+                                isPresented: Binding(
+                                    get: { pendingDeleteIDs != nil },
+                                    set: { if !$0 { pendingDeleteIDs = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    if let ids = pendingDeleteIDs {
+                        data.maintenance.removeAll { ids.contains($0.id) }
+                    }
+                    pendingDeleteIDs = nil
+                }
+                Button("Cancel", role: .cancel) { pendingDeleteIDs = nil }
+            } message: {
+                Text("This maintenance entry will be permanently deleted.")
+            }
         }
     }
 }
@@ -64,10 +89,17 @@ struct ComplianceLabel: View {
     var body: some View {
         if let date {
             let days = Calendar.current.dateComponents([.day], from: Date(), to: date).day ?? 0
-            let color: Color = days < 0 ? .red : (days <= 14 ? .orange : .secondary)
-            Text("\(kind): \(date.formatted(date: .abbreviated, time: .omitted))"
-                 + (days < 0 ? " (expired)" : days <= 14 ? " (\(days)d)" : ""))
-                .font(.caption2).foregroundStyle(color)
+            let urgent = days <= 14
+            Label("\(kind): \(date.formatted(date: .abbreviated, time: .omitted))"
+                  + (days < 0 ? " (expired)" : days <= 14 ? " (in \(days)d)" : ""),
+                  systemImage: urgent ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .font(DesignTokens.Typography.status)
+                .foregroundStyle(days < 0 ? DesignTokens.Colour.error
+                                 : urgent ? DesignTokens.Colour.warning : .secondary)
+        } else {
+            // Untracked must not look identical to compliant (audit P2-5).
+            Text("\(kind): not set")
+                .font(DesignTokens.Typography.status).foregroundStyle(.secondary)
         }
     }
 }
@@ -110,13 +142,15 @@ struct VehicleEditSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        vehicle.odometerKm = Double(odo) ?? vehicle.odometerKm
+                        if let parsed = NumberParsing.nonNegativeDouble(odo) {
+                            vehicle.odometerKm = parsed
+                        }
                         if !hasPUC { vehicle.pucExpiry = nil }
                         if !hasIns { vehicle.insuranceExpiry = nil }
                         data.updateVehicle(vehicle)
                         ReminderService.shared.reschedule(vehicles: data.vehicles)
                         dismiss()
-                    }
+                    }.disabled(NumberParsing.nonNegativeDouble(odo) == nil)
                 }
             }
         }
@@ -131,28 +165,47 @@ struct AddMaintenanceSheet: View {
     @State private var notes = ""
     @State private var hasInterval = false
     @State private var interval = "5000"
+    @FocusState private var odoFocused: Bool
+
+    private var parsedOdo: Double? { NumberParsing.nonNegativeDouble(odo) }
+    private var parsedInterval: Double? { hasInterval ? NumberParsing.positiveDouble(interval) : 0 }
+    private var isValid: Bool { parsedOdo != nil && (!hasInterval || parsedInterval != nil) }
 
     var body: some View {
         NavigationStack {
             Form {
                 TextField("Item (e.g. Oil change)", text: $item)
-                TextField("Odometer (km)", text: $odo).keyboardType(.numberPad)
+                TextField("Odometer (km)", text: $odo).keyboardType(.numberPad).focused($odoFocused)
+                if !odo.isEmpty && parsedOdo == nil {
+                    Label("Enter a valid odometer reading.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DesignTokens.Colour.error).font(DesignTokens.Typography.status)
+                }
                 TextField("Notes", text: $notes)
                 Toggle("Repeat at interval", isOn: $hasInterval)
                 if hasInterval {
                     TextField("Interval (km)", text: $interval).keyboardType(.numberPad)
+                    if parsedInterval == nil {
+                        Label("Interval must be greater than 0.", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(DesignTokens.Colour.error).font(DesignTokens.Typography.status)
+                    }
                 }
             }
             .navigationTitle("Log maintenance")
+            .interactiveDismissDisabled(!odo.isEmpty)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        guard let parsedOdo else { return }
                         data.maintenance.append(MaintenanceLog(
-                            item: item, odometerKm: Double(odo) ?? 0, notes: notes,
-                            intervalKm: hasInterval ? Double(interval) : nil))
+                            item: item, odometerKm: parsedOdo, notes: notes,
+                            intervalKm: hasInterval ? parsedInterval : nil))
                         dismiss()
-                    }.disabled(item.isEmpty)
+                    }.disabled(item.isEmpty || !isValid)
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { odoFocused = false }
                 }
             }
         }
@@ -163,6 +216,7 @@ struct AddMaintenanceSheet: View {
 struct FuelView: View {
     @EnvironmentObject var data: AppData
     @State private var showAdd = false
+    @State private var pendingDeleteIDs: [UUID]?
 
     var body: some View {
         NavigationStack {
@@ -173,7 +227,10 @@ struct FuelView: View {
                     }
                 }
                 Section("Fill-ups") {
-                    if data.fuel.isEmpty { Text("No fill-ups yet.").foregroundStyle(.secondary) }
+                    if data.fuel.isEmpty {
+                        Label("No fill-ups yet — tap + after your next fill-up.", systemImage: "fuelpump")
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach(data.fuel.sorted { $0.date > $1.date }) { f in
                         HStack {
                             VStack(alignment: .leading) {
@@ -182,18 +239,36 @@ struct FuelView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text(String(format: "₹%.0f", f.cost)).foregroundStyle(.secondary)
+                            Text(f.cost.formatted(.currency(code: "INR"))).foregroundStyle(.secondary)
                         }
                     }
                     .onDelete { idx in
                         let sorted = data.fuel.sorted { $0.date > $1.date }
-                        idx.map { sorted[$0].id }.forEach { id in data.fuel.removeAll { $0.id == id } }
+                        pendingDeleteIDs = idx.map { sorted[$0].id }
                     }
                 }
             }
             .navigationTitle("Fuel")
-            .toolbar { Button { showAdd = true } label: { Image(systemName: "plus") } }
+            .toolbar {
+                Button { showAdd = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add fill-up")
+            }
             .sheet(isPresented: $showAdd) { AddFuelSheet() }
+            .confirmationDialog("Delete fill-up?",
+                                isPresented: Binding(
+                                    get: { pendingDeleteIDs != nil },
+                                    set: { if !$0 { pendingDeleteIDs = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    if let ids = pendingDeleteIDs {
+                        data.fuel.removeAll { ids.contains($0.id) }
+                    }
+                    pendingDeleteIDs = nil
+                }
+                Button("Cancel", role: .cancel) { pendingDeleteIDs = nil }
+            } message: {
+                Text("This fill-up will be permanently deleted. Mileage history will be recalculated.")
+            }
         }
     }
 }
@@ -204,24 +279,41 @@ struct AddFuelSheet: View {
     @State private var liters = ""
     @State private var cost = ""
     @State private var odo = ""
+    @FocusState private var litersFocused: Bool
+
+    private var parsedLiters: Double? { NumberParsing.positiveDouble(liters) }
+    private var parsedCost: Double? { NumberParsing.positiveDouble(cost) }
+    private var parsedOdo: Double? { NumberParsing.nonNegativeDouble(odo) }
+    private var isValid: Bool { parsedLiters != nil && parsedCost != nil && parsedOdo != nil }
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Litres", text: $liters).keyboardType(.decimalPad)
-                TextField("Cost", text: $cost).keyboardType(.decimalPad)
+                TextField("Litres", text: $liters).keyboardType(.decimalPad).focused($litersFocused)
+                TextField("Cost (₹)", text: $cost).keyboardType(.decimalPad)
                 TextField("Odometer (km)", text: $odo).keyboardType(.numberPad)
+                if !isValid && (!liters.isEmpty || !cost.isEmpty || !odo.isEmpty) {
+                    Label("Enter litres and cost above 0, and a valid odometer reading.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DesignTokens.Colour.error).font(DesignTokens.Typography.status)
+                }
             }
             .navigationTitle("Add fill-up")
+            .interactiveDismissDisabled(!liters.isEmpty)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        data.fuel.append(FuelEntry(liters: Double(liters) ?? 0,
-                                                   cost: Double(cost) ?? 0,
-                                                   odometerKm: Double(odo) ?? 0))
+                        guard let parsedLiters, let parsedCost, let parsedOdo else { return }
+                        data.fuel.append(FuelEntry(liters: parsedLiters,
+                                                   cost: parsedCost,
+                                                   odometerKm: parsedOdo))
                         dismiss()
-                    }.disabled(liters.isEmpty || odo.isEmpty)
+                    }.disabled(!isValid)
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { litersFocused = false }
                 }
             }
         }
@@ -235,7 +327,8 @@ struct RidesView: View {
         NavigationStack {
             List {
                 if data.rides.isEmpty {
-                    Text("Rides are recorded automatically during navigation (Phase 3).")
+                    Label("No rides recorded yet — rides are saved automatically while navigation is running.",
+                          systemImage: "map")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(data.rides.sorted { $0.date > $1.date }) { r in
@@ -279,7 +372,7 @@ struct SettingsView: View {
                 }
                 Section("About") {
                     LabeledContent("App", value: "40NM40BHP")
-                    LabeledContent("Bundle", value: "com.cairn.dash")
+                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
                     LabeledContent("Dash", value: "RE Tripper (Himalayan/Guerrilla 450)")
                 }
                 Section("Connectivity (free Apple team)") {
@@ -287,10 +380,11 @@ struct SettingsView: View {
                          + "broadcast need the paid Apple Developer Program (Hotspot + Multicast entitlements).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Section("Roadmap") {
-                    Text("Navigation (OSRM + turn-by-turn), live map projection, voice guidance, "
-                         + "expenses, and Firebase sync are the next phases.")
-                        .font(.caption).foregroundStyle(.secondary)
+                Section("Diagnostics") {
+                    NavigationLink("Logs & stream diagnostics") { LogsView() }
+                    NavigationLink("Background keep-alive test") { KeepAliveView() }
+                    Text("Developer tools: protocol log, stream counters, test pattern, and the screen-off survival test.")
+                        .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Settings")

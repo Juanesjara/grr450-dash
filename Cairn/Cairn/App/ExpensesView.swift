@@ -4,6 +4,7 @@ struct ExpensesView: View {
     @EnvironmentObject var data: AppData
     @State private var thisMonth = true
     @State private var showAdd = false
+    @State private var pendingDeleteIDs: [UUID]?
 
     var body: some View {
         NavigationStack {
@@ -13,6 +14,7 @@ struct ExpensesView: View {
                         Text("This month").tag(true)
                         Text("All time").tag(false)
                     }.pickerStyle(.segmented)
+                    .accessibilityLabel("Expense range")
                     LabeledContent("Total", value: money(data.expenseTotal(thisMonthOnly: thisMonth)))
                         .font(.headline)
                 }
@@ -32,7 +34,10 @@ struct ExpensesView: View {
 
                 Section("Entries") {
                     let list = data.expenseList(thisMonthOnly: thisMonth)
-                    if list.isEmpty { Text("No expenses yet.").foregroundStyle(.secondary) }
+                    if list.isEmpty {
+                        Label("No expenses yet — tap + to add your first one.", systemImage: "indianrupeesign.circle")
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach(list) { e in
                         HStack {
                             Label(e.category.label, systemImage: e.category.symbol)
@@ -47,17 +52,35 @@ struct ExpensesView: View {
                     }
                     .onDelete { idx in
                         let list = data.expenseList(thisMonthOnly: thisMonth)
-                        idx.map { list[$0].id }.forEach { id in data.expenses.removeAll { $0.id == id } }
+                        pendingDeleteIDs = idx.map { list[$0].id }
                     }
                 }
             }
             .navigationTitle("Expenses")
-            .toolbar { Button { showAdd = true } label: { Image(systemName: "plus") } }
+            .toolbar {
+                Button { showAdd = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add expense")
+            }
             .sheet(isPresented: $showAdd) { AddExpenseSheet() }
+            .confirmationDialog("Delete expense?",
+                                isPresented: Binding(
+                                    get: { pendingDeleteIDs != nil },
+                                    set: { if !$0 { pendingDeleteIDs = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    if let ids = pendingDeleteIDs {
+                        data.expenses.removeAll { ids.contains($0.id) }
+                    }
+                    pendingDeleteIDs = nil
+                }
+                Button("Cancel", role: .cancel) { pendingDeleteIDs = nil }
+            } message: {
+                Text("This expense will be permanently deleted.")
+            }
         }
     }
 
-    private func money(_ v: Double) -> String { String(format: "₹%.0f", v) }
+    private func money(_ v: Double) -> String { v.formatted(.currency(code: "INR")) }
 }
 
 struct AddExpenseSheet: View {
@@ -67,6 +90,9 @@ struct AddExpenseSheet: View {
     @State private var amount = ""
     @State private var note = ""
     @State private var date = Date()
+    @FocusState private var amountFocused: Bool
+
+    private var parsedAmount: Double? { NumberParsing.positiveDouble(amount) }
 
     var body: some View {
         NavigationStack {
@@ -74,19 +100,32 @@ struct AddExpenseSheet: View {
                 Picker("Category", selection: $category) {
                     ForEach(ExpenseCategory.allCases) { Label($0.label, systemImage: $0.symbol).tag($0) }
                 }
-                TextField("Amount", text: $amount).keyboardType(.decimalPad)
+                TextField("Amount (₹)", text: $amount)
+                    .keyboardType(.decimalPad)
+                    .focused($amountFocused)
+                if !amount.isEmpty && parsedAmount == nil {
+                    Label("Enter an amount greater than 0.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DesignTokens.Colour.error)
+                        .font(DesignTokens.Typography.status)
+                }
                 TextField("Note", text: $note)
                 DatePicker("Date", selection: $date, displayedComponents: .date)
             }
             .navigationTitle("Add expense")
+            .interactiveDismissDisabled(!amount.isEmpty)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        guard let parsedAmount else { return }
                         data.expenses.append(Expense(date: date, category: category,
-                                                     amount: Double(amount) ?? 0, note: note))
+                                                     amount: parsedAmount, note: note))
                         dismiss()
-                    }.disabled(amount.isEmpty)
+                    }.disabled(parsedAmount == nil)
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { amountFocused = false }
                 }
             }
         }

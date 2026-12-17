@@ -1,64 +1,151 @@
 import SwiftUI
 import MapKit
+import CoreLocation
 
-/// Phase 3 navigation UI: search a destination (keyless MapKit local search),
-/// start guidance, and see the live instruction / ETA. Guidance renders to the dash
-/// via the controller's navigation projection mode.
+/// Navigation UI with a parked/riding split (audit P0-3):
+/// - Parked: search, pick a result, preview the route, confirm to start.
+/// - Riding (`isNavigating`): giant glanceable guidance + ≥60 pt Stop behind a
+///   confirmation dialog. Search/voice settings are unreachable while moving.
 struct NavView: View {
     @EnvironmentObject var controller: DashController
     @State private var query = ""
     @State private var results: [MKMapItem] = []
     @State private var searching = false
+    @State private var searchedOnce = false
+    @State private var searchError: String?
+    @State private var pendingItem: MKMapItem?
+    @State private var confirmStop = false
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Destination") {
-                    HStack {
-                        TextField("Search a place (e.g. Manali)", text: $query)
-                            .onSubmit { search() }
-                        Button("Search") { search() }.disabled(query.isEmpty)
-                    }
-                    if searching { ProgressView() }
-                    ForEach(results, id: \.self) { item in
-                        Button {
-                            start(item)
-                        } label: {
-                            VStack(alignment: .leading) {
-                                Text(item.name ?? "Destination")
-                                if let t = item.placemark.title {
-                                    Text(t).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                }
-
+            Group {
                 if controller.nav.isNavigating {
-                    Section("Guidance") {
-                        Text(controller.nav.instruction).font(.headline)
-                        LabeledContent("To turn", value: dist(controller.nav.distanceToTurnM))
-                        LabeledContent("Remaining", value: dist(controller.nav.remainingM))
-                        LabeledContent("ETA", value: prettyEta(controller.nav.etaHHMM))
-                    }
-                    Section("Voice") {
-                        Picker("Voice", selection: voiceBinding) {
-                            ForEach(VoiceManager.Mode.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                        }.pickerStyle(.segmented)
-                    }
-                    Section {
-                        Button("Stop navigation", role: .destructive) { controller.stopNavigation() }
-                    }
-                }
-
-                Section {
-                    Text("Guidance shows on the dash when connected (auto-projects in navigation mode). "
-                         + "The bike joystick zooms the dash map. Map tiles (MapLibre) come in a later phase — "
-                         + "for now the dash shows the route line, your position, and the next turn.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    ridingView
+                } else {
+                    parkedView
                 }
             }
             .navigationTitle("Navigate")
+        }
+    }
+
+    // ── Parked: search → preview → confirm ──────────────────────────────────
+    private var parkedView: some View {
+        Form {
+            if let e = controller.navError {
+                Section {
+                    Label(e, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DesignTokens.Colour.error).font(DesignTokens.Typography.status)
+                }
+            }
+
+            if let item = pendingItem {
+                Section("Route preview") {
+                    Text(item.name ?? "Destination").font(.headline)
+                    if let whereText = item.placemark.title {
+                        Text(whereText).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let from = controller.location.location?.coordinate {
+                        let d = CLLocation(latitude: item.placemark.coordinate.latitude,
+                                           longitude: item.placemark.coordinate.longitude)
+                            .distance(from: CLLocation(latitude: from.latitude, longitude: from.longitude))
+                        LabeledContent("Distance (straight-line)", value: dist(Int(d)))
+                    }
+                    Button("Start guidance") {
+                        start(item)
+                    }
+                    .font(.headline)
+                    Button("Back", role: .cancel) { pendingItem = nil }
+                }
+            }
+
+            Section("Destination") {
+                HStack {
+                    TextField("Search a place (e.g. Manali)", text: $query)
+                        .onSubmit { search() }
+                        .accessibilityLabel("Search destination")
+                    Button("Search") { search() }.disabled(query.isEmpty)
+                }
+                if searching {
+                    Label("Searching…", systemImage: "magnifyingglass")
+                        .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
+                } else if let searchError {
+                    Label(searchError, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DesignTokens.Colour.error).font(DesignTokens.Typography.status)
+                } else if searchedOnce && results.isEmpty {
+                    Label("No places found — try a nearby town name.", systemImage: "magnifyingglass")
+                        .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
+                }
+                ForEach(results, id: \.self) { item in
+                    Button {
+                        pendingItem = item
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(item.name ?? "Destination")
+                            if let t = item.placemark.title {
+                                Text(t).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .accessibilityLabel("Preview route to \(item.name ?? "destination")")
+                }
+            }
+
+            Section("Navigation preferences") {
+                Picker("Voice", selection: voiceBinding) {
+                    ForEach(VoiceManager.Mode.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }.pickerStyle(.segmented)
+                .accessibilityLabel("Voice guidance mode")
+            }
+
+            Section {
+                Text("Guidance shows on the dash when connected (auto-projects in navigation mode). "
+                     + "The bike joystick zooms the dash map.")
+                    .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // ── Riding: glanceable only ─────────────────────────────────────────────
+    private var ridingView: some View {
+        VStack(spacing: DesignTokens.Spacing.large) {
+            Text(controller.nav.instruction.isEmpty ? "Follow the route" : controller.nav.instruction)
+                .font(.largeTitle.bold())
+                .multilineTextAlignment(.center)
+                .accessibilityLabel("Next instruction: \(controller.nav.instruction)")
+
+            VStack(spacing: DesignTokens.Spacing.tight) {
+                Text(dist(controller.nav.distanceToTurnM))
+                    .font(.title2.bold())
+                Text("then \(dist(controller.nav.remainingM)) to go · ETA \(prettyEta(controller.nav.etaHHMM))")
+                    .font(.title3).foregroundStyle(.secondary)
+            }
+
+            if let e = controller.navError {
+                Label(e, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(DesignTokens.Colour.error).font(DesignTokens.Typography.status)
+            }
+
+            Spacer()
+
+            Button(role: .destructive) { confirmStop = true } label: {
+                Text("Stop navigation")
+                    .font(.title3.bold())
+                    .frame(maxWidth: .infinity, minHeight: 60)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Stop navigation")
+            Text("Guidance is on your dash — watch the TFT, not the phone.")
+                .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
+        }
+        .padding(DesignTokens.Spacing.screen)
+        .confirmationDialog("Stop navigation?",
+                            isPresented: $confirmStop,
+                            titleVisibility: .visible) {
+            Button("Stop navigation", role: .destructive) { controller.stopNavigation() }
+            Button("Keep riding", role: .cancel) {}
+        } message: {
+            Text("Guidance will end on the dash.")
         }
     }
 
@@ -68,16 +155,25 @@ struct NavView: View {
 
     private func search() {
         searching = true
+        searchedOnce = true
+        searchError = nil
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = query
-        MKLocalSearch(request: request).start { response, _ in
+        MKLocalSearch(request: request).start { response, error in
             searching = false
-            results = response?.mapItems ?? []
+            if let error {
+                searchError = "Search failed: \(error.localizedDescription)"
+                results = []
+            } else {
+                results = response?.mapItems ?? []
+            }
         }
     }
 
     private func start(_ item: MKMapItem) {
+        pendingItem = nil
         results = []
+        query = ""
         controller.startNavigation(to: item.placemark.coordinate, name: item.name ?? "Destination")
     }
 

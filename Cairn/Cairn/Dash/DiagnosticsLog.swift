@@ -27,4 +27,9 @@ final class DiagnosticsLog {
         lock.lock(); defer { lock.unlock() }
         return ring
     }
+
+    func clear() {
+        lock.lock(); ring.removeAll(); lock.unlock()
+        log("log", "cleared")
+    }
 }

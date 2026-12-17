@@ -4,6 +4,7 @@ import ImageIO
 struct WallpaperView: View {
     @EnvironmentObject var store: DashWallpaperStore
     @State private var showPicker = false
+    @State private var pendingDeleteSlot: Int?
 
     var body: some View {
         NavigationStack {
@@ -11,22 +12,31 @@ struct WallpaperView: View {
                 Section {
                     Button { showPicker = true } label: { Label("Add photos / videos", systemImage: "plus") }
                         .disabled(store.infos.count >= DashWallpaperStore.maxSlots)
-                    Text("Up to \(DashWallpaperStore.maxSlots) idle wallpapers. While the dash is idle the bike "
-                         + "joystick (media ◀ ▶) cycles them. Shown via the Dash tab's “Project wallpaper”.")
+                        .accessibilityLabel("Add wallpaper")
+                    Text("\(store.infos.count) of \(DashWallpaperStore.maxSlots) slots used. "
+                         + "While the dash is idle the bike joystick cycles them. Shown via the Dash tab's “Project wallpaper”.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
                 if store.infos.isEmpty {
-                    Section { Text("No wallpapers yet.").foregroundStyle(.secondary) }
+                    Section {
+                        Label("No wallpapers yet — add a photo to show on the dash when idle.",
+                              systemImage: "photo.on.rectangle")
+                            .foregroundStyle(.secondary)
+                    }
                 } else {
                     Section("Gallery") {
                         ForEach(store.infos) { info in
-                            WallpaperRow(info: info, isActive: info.slot == store.activeSlot)
-                                .contentShape(Rectangle())
-                                .onTapGesture { store.setActive(info.slot) }
-                                .swipeActions {
-                                    Button("Delete", role: .destructive) { store.delete(slot: info.slot) }
-                                }
+                            let isActive = info.slot == store.activeSlot
+                            Button { store.setActive(info.slot) } label: {
+                                WallpaperRow(info: info, isActive: isActive)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Slot \(info.slot), \(info.kind.rawValue)\(isActive ? ", active" : "")")
+                            .accessibilityAddTraits(isActive ? [.isSelected] : [])
+                            .swipeActions {
+                                Button("Delete", role: .destructive) { pendingDeleteSlot = info.slot }
+                            }
                         }
                     }
                     if let active = store.current {
@@ -48,6 +58,19 @@ struct WallpaperView: View {
                     images.forEach { store.addImage($0) }
                     media.forEach { store.addMedia(url: $0.0, kind: $0.1) }
                 }
+            }
+            .confirmationDialog("Delete wallpaper?",
+                                isPresented: Binding(
+                                    get: { pendingDeleteSlot != nil },
+                                    set: { if !$0 { pendingDeleteSlot = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    if let slot = pendingDeleteSlot { store.delete(slot: slot) }
+                    pendingDeleteSlot = nil
+                }
+                Button("Cancel", role: .cancel) { pendingDeleteSlot = nil }
+            } message: {
+                Text("This wallpaper will be permanently removed from the dash gallery.")
             }
         }
     }
@@ -87,7 +110,11 @@ struct WallpaperRow: View {
                 Text(info.fit.label).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            if isActive { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+            if isActive {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(DesignTokens.Colour.success)
+                    .accessibilityHidden(true)
+            }
         }
     }
 
@@ -96,7 +123,7 @@ struct WallpaperRow: View {
             Image(uiImage: img).resizable().scaledToFill()
         } else {
             ZStack {
-                Color.gray.opacity(0.3)
+                Color.secondary.opacity(0.2)
                 Image(systemName: info.kind == .video ? "video.fill" : "photo.fill")
                     .foregroundStyle(.secondary)
             }

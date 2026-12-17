@@ -16,7 +16,10 @@ final class DashController: ObservableObject {
     private let basemap = BasemapProvider()
     private var engine: ProjectionEngine?
 
+    /// Connection errors only (shown on the Dash tab). Navigation/GPS errors
+    /// go to `navError` so they surface on the Navigate tab instead (audit P0-2).
     @Published var lastError: String?
+    @Published var navError: String?
     @Published var stats: (frames: Int, packets: Int) = (0, 0)
 
     private var cancellables = Set<AnyCancellable>()
@@ -102,6 +105,7 @@ final class DashController: ObservableObject {
 
     // ── Navigation ─────────────────────────────────────────────────────────────
     func startNavigation(to dest: CLLocationCoordinate2D, name: String) {
+        navError = nil
         destination = dest
         destinationName = name
         location.requestAuthorization()
@@ -122,7 +126,7 @@ final class DashController: ObservableObject {
 
     private func fetchAndStart(from: CLLocationCoordinate2D?, to: CLLocationCoordinate2D) async {
         guard let from else {
-            await MainActor.run { self.lastError = "Waiting for GPS fix…" }
+            await MainActor.run { self.navError = "Waiting for GPS fix…" }
             return
         }
         do {
@@ -135,7 +139,7 @@ final class DashController: ObservableObject {
                 DiagnosticsLog.shared.log("nav", "route: \(Int(route.totalDistanceM))m, \(route.steps.count) steps")
             }
         } catch {
-            await MainActor.run { self.lastError = "Routing failed: \(error)" }
+            await MainActor.run { self.navError = "Routing failed: \(error)" }
         }
     }
 
