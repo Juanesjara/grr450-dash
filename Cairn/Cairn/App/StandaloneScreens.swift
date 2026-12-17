@@ -254,9 +254,20 @@ struct RidesView: View {
 // ── Settings ────────────────────────────────────────────────────────────────
 struct SettingsView: View {
     @EnvironmentObject var data: AppData
+    @AppStorage("appAppearance") private var appearanceRaw = AppAppearance.system.rawValue
     var body: some View {
         NavigationStack {
             Form {
+                Section("Appearance") {
+                    Picker("Theme", selection: $appearanceRaw) {
+                        ForEach(AppAppearance.allCases, id: \.self) { appearance in
+                            Text(appearance.displayName).tag(appearance.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("System follows your iPhone's Dark Mode setting. Dark is easier on the eyes (and battery) on night rides.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Reminders") {
                     Button("Enable expiry reminders") {
                         ReminderService.shared.requestAuthorization()

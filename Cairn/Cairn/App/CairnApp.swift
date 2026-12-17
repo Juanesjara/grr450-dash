@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct CairnApp: App {
+    @AppStorage("appAppearance") private var appearanceRaw = AppAppearance.system.rawValue
     @StateObject private var appData = AppData()
     @StateObject private var wallpaperStore = DashWallpaperStore()
     @StateObject private var controller = DashController()
@@ -16,6 +17,7 @@ struct CairnApp: App {
                     // Spotify authorization callback (guerrilladash://callback)
                     controller.nowPlaying.handleOpenURL(url)
                 }
+                .preferredColorScheme(AppAppearance(rawValue: appearanceRaw)?.colorScheme)
         }
     }
 }
