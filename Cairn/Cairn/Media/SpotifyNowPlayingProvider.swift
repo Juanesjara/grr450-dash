@@ -1,0 +1,147 @@
+import Foundation
+import UIKit
+import SpotifyiOS
+
+/// Spotify playback via the official App Remote SDK: the Spotify app does the actual
+/// playback; we subscribe to player state (track metadata) and send transport commands.
+///
+/// Requirements (Spotify developer docs):
+/// - Spotify app installed & user logged in; music should be playing to connect
+///   (otherwise iOS suspends the Spotify app and the connection fails).
+/// - A Spotify app registered at developer.spotify.com/dashboard: put its Client ID in
+///   Info.plist `SpotifyClientID`, and whitelist `guerrilladash://callback` as a Redirect URI.
+/// - Premium is required to *play tracks on demand* by URI; read/skip/pause of current
+///   playback works through the already-playing session (capabilities checked at runtime).
+///
+/// All SDK calls happen on the main thread, per Spotify's threading guidance.
+final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteDelegate,
+                                         SPTAppRemotePlayerStateDelegate, SPTSessionManagerDelegate {
+    @Published private(set) var track: NowPlayingTrack?
+    @Published private(set) var isPlaying = false
+    @Published private(set) var elapsed: TimeInterval = 0
+    @Published private(set) var artwork: UIImage?
+    @Published private(set) var isConnected = false
+    @Published private(set) var statusMessage: String?
+
+    let isConfigured: Bool
+    private var appRemote: SPTAppRemote?
+    private var sessionManager: SPTSessionManager?
+
+    override init() {
+        let clientID = Bundle.main.object(forInfoDictionaryKey: "SpotifyClientID") as? String ?? ""
+        let redirectString = Bundle.main.object(forInfoDictionaryKey: "SpotifyRedirectURL") as? String ?? "guerrilladash://callback"
+        isConfigured = !clientID.isEmpty && redirectString.hasPrefix("guerrilladash://")
+        super.init()
+        guard isConfigured, let redirectURL = URL(string: redirectString) else {
+            statusMessage = "Spotify not configured (set SpotifyClientID in Info.plist)"
+            return
+        }
+        let configuration = SPTConfiguration(clientID: clientID, redirectURL: redirectURL)
+        let remote = SPTAppRemote(configuration: configuration, logLevel: .debug)
+        remote.delegate = self
+        appRemote = remote
+        sessionManager = SPTSessionManager(configuration: configuration, delegate: self)
+    }
+
+    // ── Auth ────────────────────────────────────────────────────────────────
+    /// Starts the Spotify authorization flow (opens Spotify app / web login).
+    /// Callback URL is routed back via `handleOpenURL(_:)` from the app's onOpenURL.
+    func authorize() {
+        guard isConfigured else { statusMessage = "Spotify not configured"; return }
+        statusMessage = "Authorizing with Spotify…"
+        sessionManager?.initiateSession(with: .appRemoteControl, options: .default)
+    }
+
+    @discardableResult
+    func handleOpenURL(_ url: URL) -> Bool {
+        guard let sessionManager else { return false }
+        return sessionManager.application(UIApplication.shared, open: url, options: [:])
+    }
+
+    func sessionManager(manager: SPTSessionManager, didFailWith error: Error) {
+        statusMessage = "Spotify auth failed: \(error.localizedDescription)"
+    }
+
+    func sessionManager(manager: SPTSessionManager, didRenew session: SPTSession) {
+        appRemote?.connectionParameters.accessToken = session.accessToken
+    }
+
+    func sessionManager(manager: SPTSessionManager, didInitiate session: SPTSession) {
+        appRemote?.connectionParameters.accessToken = session.accessToken
+        statusMessage = "Authorized — connecting…"
+        connect()
+    }
+
+    // ── Connection ──────────────────────────────────────────────────────────
+    func connect() {
+        guard isConfigured, !isConnected else { return }
+        appRemote?.connect()
+    }
+
+    func disconnect() {
+        appRemote?.disconnect()
+        isConnected = false
+    }
+
+    func appRemoteDidEstablishConnection(_ appRemote: SPTAppRemote) {
+        isConnected = true
+        statusMessage = "Connected to Spotify"
+        appRemote.playerAPI?.delegate = self
+        appRemote.playerAPI?.subscribe(toPlayerState: { [weak self] _, error in
+            if let error { self?.statusMessage = "Subscribe failed: \(error.localizedDescription)" }
+        })
+        refresh()
+    }
+
+    func appRemote(_ appRemote: SPTAppRemote, didFailConnectionAttemptWithError error: Error?) {
+        isConnected = false
+        statusMessage = "Spotify connect failed — play music in Spotify first, then retry"
+    }
+
+    func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
+        isConnected = false
+        track = nil
+        statusMessage = "Disconnected from Spotify"
+    }
+
+    // ── Player state ────────────────────────────────────────────────────────
+    func playerStateDidChange(_ playerState: SPTAppRemotePlayerState) {
+        let t = playerState.track
+        track = Self.makeTrack(title: t.name,
+                               artists: [t.artist.name].compactMap { $0 },
+                               album: t.album.name,
+                               durationMs: Int(t.duration))
+        isPlaying = !playerState.isPaused
+        elapsed = TimeInterval(playerState.playbackPosition) / 1000.0
+        if let imageAPI = appRemote?.imageAPI {
+            imageAPI.fetchImage(forItem: t, with: CGSize(width: 300, height: 300), callback: { [weak self] image, _ in
+                self?.artwork = image as? UIImage
+            })
+        }
+    }
+
+    func refresh() {
+        guard isConnected else { return }
+        appRemote?.playerAPI?.getPlayerState { [weak self] result, _ in
+            if let state = result as? SPTAppRemotePlayerState { self?.playerStateDidChange(state) }
+        }
+    }
+
+    /// Pure mapping used by tests (SDK objects are awkward to fabricate).
+    static func makeTrack(title: String, artists: [String], album: String, durationMs: Int) -> NowPlayingTrack {
+        NowPlayingTrack(title: title,
+                        album: album,
+                        artist: artists.joined(separator: ", "),
+                        duration: TimeInterval(durationMs) / 1000.0)
+    }
+
+    // ── Transport ───────────────────────────────────────────────────────────
+    func togglePlayPause() {
+        if isPlaying { appRemote?.playerAPI?.pause { _, _ in } }
+        else { appRemote?.playerAPI?.resume { _, _ in } }
+        refresh()
+    }
+
+    func nextTrack() { appRemote?.playerAPI?.skip(toNext: { _, _ in }); refresh() }
+    func previousTrack() { appRemote?.playerAPI?.skip(toPrevious: { _, _ in }); refresh() }
+}

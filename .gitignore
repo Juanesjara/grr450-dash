@@ -1,0 +1,15 @@
+# Xcode / generated project (regenerate with `xcodegen generate`)
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+build/
+.build/
+*.xcresult
+
+# macOS / misc
+.DS_Store
+
+# Local secrets / config — never commit real credentials
+SpotifyClientID.local
+*.local.xcconfig

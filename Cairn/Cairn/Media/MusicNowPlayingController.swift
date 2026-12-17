@@ -1,0 +1,95 @@
+import Foundation
+import Combine
+import UIKit
+import AVFoundation
+
+/// Which player is currently driving the dash media card / sheet.
+enum MusicSource: String {
+    case spotify = "Spotify"
+    case appleMusic = "Apple Music"
+    case none = "Nothing"
+}
+
+/// Merges the Spotify App Remote provider and the Apple system-music provider into
+/// one interface for the dash + sheet. Spotify wins when it has a track (that's the
+/// playback the rider started); otherwise Apple Music. Volume is always the system
+/// output volume — Spotify has no volume API, the Music system player is our lever
+/// for the `MPVolumeView` slider trick in `NowPlayingProvider`.
+final class MusicNowPlayingController: ObservableObject {
+    let spotify = SpotifyNowPlayingProvider()
+    let apple = NowPlayingProvider()
+
+    @Published private(set) var track: NowPlayingTrack?
+    @Published private(set) var isPlaying = false
+    @Published private(set) var elapsed: TimeInterval = 0
+    @Published private(set) var artwork: UIImage?
+    @Published private(set) var source: MusicSource = .none
+    @Published var volume: Float = AVAudioSession.sharedInstance().outputVolume {
+        didSet { apple.volume = volume }
+    }
+
+    private var cancellables = Set<AnyCancellable>()
+
+    init() {
+        apple.objectWillChange.sink { [weak self] _ in self?.recompute() }.store(in: &cancellables)
+        spotify.objectWillChange.sink { [weak self] _ in self?.recompute() }.store(in: &cancellables)
+        recompute()
+    }
+
+    /// Source preference, pure for testing: Spotify track beats Apple track.
+    static func activeSource(spotify: NowPlayingTrack?, apple: NowPlayingTrack?) -> MusicSource {
+        if spotify != nil { return .spotify }
+        if apple != nil { return .appleMusic }
+        return .none
+    }
+
+    private func recompute() {
+        source = Self.activeSource(spotify: spotify.track, apple: apple.track)
+        switch source {
+        case .spotify:
+            track = spotify.track; isPlaying = spotify.isPlaying
+            elapsed = spotify.elapsed; artwork = spotify.artwork
+        case .appleMusic:
+            track = apple.track; isPlaying = apple.isPlaying
+            elapsed = apple.elapsed; artwork = apple.artwork
+        case .none:
+            track = nil; isPlaying = false; elapsed = 0; artwork = nil
+        }
+        if abs(volume - apple.volume) > 0.001 { volume = apple.volume }
+    }
+
+    func refresh() {
+        apple.refresh()
+        spotify.refresh()
+        recompute()
+    }
+
+    // ── Spotify auth/connect (sheet buttons) ────────────────────────────────
+    var spotifyConfigured: Bool { spotify.isConfigured }
+    var spotifyStatus: String? { spotify.statusMessage }
+    func authorizeSpotify() { spotify.authorize() }
+    func connectSpotify() { spotify.connect() }
+    @discardableResult
+    func handleOpenURL(_ url: URL) -> Bool { spotify.handleOpenURL(url) }
+
+    // ── Transport: routed to the active source; volume is always system volume ──
+    func togglePlayPause() { source == .spotify ? spotify.togglePlayPause() : apple.togglePlayPause() }
+    func nextTrack() { source == .spotify ? spotify.nextTrack() : apple.nextTrack() }
+    func previousTrack() { source == .spotify ? spotify.previousTrack() : apple.previousTrack() }
+
+    func adjustVolume(by delta: Float) {
+        volume = min(1, max(0, volume + delta))   // didSet -> apple.volume -> MPVolumeView slider
+    }
+
+    @discardableResult
+    func apply(_ command: MediaCommand) -> Bool {
+        switch command {
+        case .togglePlayPause: togglePlayPause()
+        case .nextTrack: nextTrack()
+        case .previousTrack: previousTrack()
+        case .volumeUp: adjustVolume(by: 0.1)
+        case .volumeDown: adjustVolume(by: -0.1)
+        }
+        return true
+    }
+}
