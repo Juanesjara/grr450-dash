@@ -277,7 +277,7 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Cairn")
+                    LabeledContent("App", value: "40NM40BHP")
                     LabeledContent("Bundle", value: "com.cairn.dash")
                     LabeledContent("Dash", value: "RE Tripper (Himalayan/Guerrilla 450)")
                 }

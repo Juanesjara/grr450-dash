@@ -1,4 +1,4 @@
-# GRR450 Dash
+# 40NM40BHP (GRR450 Dash)
 
 **CarPlay-style navigation + music on the stock TFT dash of the Royal Enfield
 Guerrilla 450 (and Himalayan 450 / Bear 650) — from your iPhone, screen off.**

@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Cairn</string>
+	<string>40NM40BHP</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -44,13 +44,13 @@
 	<key>SpotifyRedirectURL</key>
 	<string>guerrilladash://callback</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Cairn streams navigation to your Royal Enfield Tripper dash over its local Wi-Fi.</string>
+	<string>40NM40BHP streams navigation to your Royal Enfield Tripper dash over its local Wi-Fi.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Cairn keeps navigating to the bike dash with the phone screen off, which needs background location access.</string>
+	<string>40NM40BHP keeps navigating to the bike dash with the phone screen off, which needs background location access.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Cairn uses your location for turn-by-turn navigation shown on the bike dash.</string>
+	<string>40NM40BHP uses your location for turn-by-turn navigation shown on the bike dash.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Cairn lets you choose photos and videos to show as a dash wallpaper.</string>
+	<string>40NM40BHP lets you choose photos and videos to show as a dash wallpaper.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

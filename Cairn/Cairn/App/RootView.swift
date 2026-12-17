@@ -91,7 +91,7 @@ struct DashControlView: View {
                     }
                 }
             }
-            .navigationTitle("Cairn")
+            .navigationTitle("40NM40BHP")
             .sheet(isPresented: $showNowPlaying) {
                 NowPlayingSheet(provider: controller.nowPlaying)
             }
