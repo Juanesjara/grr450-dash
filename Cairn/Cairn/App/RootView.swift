@@ -24,6 +24,8 @@ struct RootView: View {
             LogsView()
                 .tabItem { Label("Logs", systemImage: "doc.plaintext") }
         }
+        // Visual only — tab structure is unchanged (see DESIGN.md).
+        .tint(DesignTokens.Colour.accent)
     }
 }
 
@@ -65,7 +67,10 @@ struct DashControlView: View {
 
                 Section("Step 3 · Connect (K1G, unicast)") {
                     LabeledContent("State", value: controller.connState.rawValue)
-                    if let e = controller.lastError { Text(e).foregroundStyle(.red).font(.caption) }
+                    if let e = controller.lastError {
+                        Label(e, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(DesignTokens.Colour.error).font(DesignTokens.Typography.status)
+                    }
                     Button("Connect + authenticate") { controller.connect(ssid: ssid) }
                         .disabled(ssid.isEmpty || controller.connState == .connecting || controller.connState == .authenticating)
                     Button("Disconnect", role: .destructive) { controller.disconnect() }
@@ -85,8 +90,9 @@ struct DashControlView: View {
                         LabeledContent("RTP packets sent", value: "\(stats.packets)")
                         LabeledContent("Dash decoded", value: "\(controller.dashDecoded)")
                         if controller.dashDecoded == 0 && stats.packets > 20 {
-                            Text("Sending video but the dash hasn't acked a frame — check Logs for the SPS line.")
-                                .font(.caption).foregroundStyle(.orange)
+                            Label("Sending video but the dash hasn't acked a frame — check Logs for the SPS line.",
+                                  systemImage: "exclamationmark.triangle.fill")
+                                .font(DesignTokens.Typography.status).foregroundStyle(DesignTokens.Colour.warning)
                         }
                     }
                 }

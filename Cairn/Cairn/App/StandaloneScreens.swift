@@ -265,8 +265,9 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .tint(DesignTokens.Colour.accent)
                     Text("System follows your iPhone's Dark Mode setting. Dark is easier on the eyes (and battery) on night rides.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
                 }
                 Section("Reminders") {
                     Button("Enable expiry reminders") {

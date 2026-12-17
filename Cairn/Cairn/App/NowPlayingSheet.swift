@@ -20,17 +20,20 @@ struct NowPlayingSheet: View {
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
+    @ScaledMetric private var playGlyphSize: CGFloat = 52
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
+            ScrollView {
+            VStack(spacing: DesignTokens.Spacing.section) {
                 artwork
                 if let track = provider.track {
                     VStack(spacing: 4) {
-                        Text(track.title).font(.title3).fontWeight(.semibold)
+                        Text(track.title).font(DesignTokens.Typography.screenTitle)
                             .multilineTextAlignment(.center).lineLimit(2)
-                        Text(track.artist).font(.subheadline).foregroundStyle(.secondary)
+                        Text(track.artist).font(DesignTokens.Typography.secondary).foregroundStyle(.secondary)
                         if !track.album.isEmpty {
-                            Text(track.album).font(.caption).foregroundStyle(.secondary)
+                            Text(track.album).font(DesignTokens.Typography.caption).foregroundStyle(.secondary)
                         }
                     }
                     progress(elapsed: provider.elapsed, duration: track.duration)
@@ -38,17 +41,19 @@ struct NowPlayingSheet: View {
                     volume
                 } else {
                     Text("Nothing playing")
-                        .font(.headline)
+                        .font(DesignTokens.Typography.rowTitle)
                     Text("Play music in Spotify or Apple Music and it will appear here and on the dash. "
                          + "YouTube Music has no public API for other apps, so it can't be shown or controlled from here.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
                 spotifySection
-                Spacer()
             }
-            .padding()
-            .background(HiddenVolumeView().frame(width: 1, height: 1).opacity(0.01))
+            .padding(DesignTokens.Spacing.screen)
+            .frame(maxWidth: .infinity)
+            }
+            .background(HiddenVolumeView().frame(width: 1, height: 1).opacity(0.01)
+                .accessibilityHidden(true))
             .navigationTitle("Now Playing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -62,24 +67,28 @@ struct NowPlayingSheet: View {
     }
 
     @ViewBuilder private var spotifySection: some View {
-        VStack(spacing: 8) {
-            Text("Source: \(provider.source.rawValue)").font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: DesignTokens.Spacing.tight) {
+            Text("Source: \(provider.source.rawValue)").font(DesignTokens.Typography.caption).foregroundStyle(.secondary)
             if provider.spotifyConfigured {
                 if provider.spotify.isConnected {
-                    Text("Spotify connected").font(.caption).foregroundStyle(.green)
+                    Label("Spotify connected", systemImage: "checkmark.circle.fill")
+                        .font(DesignTokens.Typography.status).foregroundStyle(DesignTokens.Colour.success)
                 } else {
                     Button("Connect Spotify") { provider.authorizeSpotify() }
+                        .buttonStyle(PrimaryButtonStyle())
                     Text("Play music in Spotify first, then connect. "
                          + "Requires the Spotify app and a registered Client ID.")
-                        .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .font(DesignTokens.Typography.helper).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 if let status = provider.spotifyStatus {
-                    Text(status).font(.caption2).foregroundStyle(.secondary)
+                    Text(status).font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
                 }
             } else {
-                Text("Spotify SDK not configured — set SpotifyClientID in Info.plist "
-                     + "(register the app at developer.spotify.com, redirect URI guerrilladash://callback).")
-                    .font(.caption2).foregroundStyle(.orange).multilineTextAlignment(.center)
+                Label("Spotify SDK not configured — set SpotifyClientID in Info.plist "
+                      + "(register the app at developer.spotify.com, redirect URI guerrilladash://callback).",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(DesignTokens.Typography.status).foregroundStyle(DesignTokens.Colour.warning)
+                    .multilineTextAlignment(.center)
             }
         }
     }
@@ -87,45 +96,68 @@ struct NowPlayingSheet: View {
     @ViewBuilder private var artwork: some View {
         if let image = provider.artwork {
             Image(uiImage: image).resizable().scaledToFit()
-                .frame(width: 200, height: 200).clipShape(RoundedRectangle(cornerRadius: 12))
+                .frame(width: 200, height: 200)
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.artwork))
+                .accessibilityHidden(true)
         } else {
-            Image(systemName: "music.note.list").font(.system(size: 72))
+            Image(systemName: "music.note.list").font(.largeTitle)
                 .foregroundStyle(.secondary).frame(width: 200, height: 200)
+                .accessibilityHidden(true)
         }
     }
 
     private func progress(elapsed: TimeInterval, duration: TimeInterval) -> some View {
         VStack(spacing: 4) {
             ProgressView(value: duration > 0 ? elapsed / duration : 0)
+                .tint(DesignTokens.Colour.accent)
             HStack {
                 Text(timeString(elapsed)); Spacer(); Text(timeString(duration))
-            }.font(.caption).foregroundStyle(.secondary)
+            }.font(DesignTokens.Typography.caption).foregroundStyle(.secondary)
         }
     }
 
     private var controls: some View {
-        HStack(spacing: 36) {
+        HStack(spacing: DesignTokens.Spacing.section) {
             Button { provider.previousTrack() } label: {
                 Image(systemName: "backward.fill").font(.title)
+                    .frame(minWidth: DesignTokens.TouchTarget.transport,
+                           minHeight: DesignTokens.TouchTarget.transport)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("Previous track")
+
             Button { provider.togglePlayPause() } label: {
                 Image(systemName: provider.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 52))
+                    .font(.system(size: playGlyphSize))
+                    .frame(minWidth: DesignTokens.TouchTarget.transportPrimary,
+                           minHeight: DesignTokens.TouchTarget.transportPrimary)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel(provider.isPlaying ? "Pause" : "Play")
+            .accessibilityValue(provider.isPlaying ? "Playing" : "Paused")
+
             Button { provider.nextTrack() } label: {
                 Image(systemName: "forward.fill").font(.title)
+                    .frame(minWidth: DesignTokens.TouchTarget.transport,
+                           minHeight: DesignTokens.TouchTarget.transport)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("Next track")
         }
         .buttonStyle(.plain)
+        .tint(DesignTokens.Colour.accent)
     }
 
     private var volume: some View {
         HStack {
             Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Slider(value: $provider.volume, in: 0...1)
+                .tint(DesignTokens.Colour.accent)
+                .accessibilityLabel("Volume")
             Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
-        .accessibilityLabel("Volume")
     }
 
     private func timeString(_ t: TimeInterval) -> String {
