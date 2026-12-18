@@ -45,6 +45,8 @@
 	<string>guerrilladash://callback</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>40NM40BHP streams navigation to your Royal Enfield Tripper dash over its local Wi-Fi.</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>40NM40BHP reads what's playing in Apple Music to show the track on your bike dash and in the Now Playing sheet, and to let the dash joystick control playback.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>40NM40BHP keeps navigating to the bike dash with the phone screen off, which needs background location access.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
