@@ -5,7 +5,7 @@ import CoreLocation
 /// App-level orchestrator shared across screens: owns the dash session, projection
 /// engine, navigation engine, GPS, voice, and call observer, and wires them together.
 final class DashController: ObservableObject {
-    let session = DashSession(controlMode: .unicast)
+    let session = DashSession(controlMode: .both)
     let nav = NavEngine()
     let location = LocationProvider()
     let voice = VoiceManager()

@@ -22,7 +22,10 @@ final class DashSocket {
     private static let recvTimeoutMs: Int32 = 500
     private static let bufSize = 65535
 
-    enum ControlMode { case broadcast, unicast }
+    /// `.both` sends every control packet to broadcast AND unicast — the stock
+    /// app broadcasts, but unicast works without the Multicast entitlement on a
+    /// free team; sending both covers dashes/firmwares that only listen to one.
+    enum ControlMode { case broadcast, unicast, both }
 
     enum SocketError: Error { case create(String), bind(String), option(String) }
 
@@ -67,8 +70,15 @@ final class DashSocket {
     func send(_ data: Data) {
         let s = nextSeq()
         let pkt = K1GPacket.patchSeq(data, seq: s)
-        let host = controlMode == .broadcast ? Self.broadcastIP : Self.dashIP
-        sendTo(txFD, data: pkt, host: host, port: Self.ctrlPort)
+        switch controlMode {
+        case .broadcast:
+            sendTo(txFD, data: pkt, host: Self.broadcastIP, port: Self.ctrlPort)
+        case .unicast:
+            sendTo(txFD, data: pkt, host: Self.dashIP, port: Self.ctrlPort)
+        case .both:
+            sendTo(txFD, data: pkt, host: Self.broadcastIP, port: Self.ctrlPort)
+            sendTo(txFD, data: pkt, host: Self.dashIP, port: Self.ctrlPort)
+        }
     }
 
     func sendRtp(_ data: Data) {

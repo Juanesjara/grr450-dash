@@ -133,18 +133,26 @@ final class DashSession: ObservableObject {
         startStatusHeartbeat(sock)
 
         setState(.authenticating)
-        for pkt in DashCommands.initialBurst(hostname: hostname) {
-            sock.send(pkt)
-            try? await Task.sleep(nanoseconds: Self.burstPauseMs * 1_000_000)
-        }
-        DiagnosticsLog.shared.log("auth", "initial burst sent (unicast=\(controlMode == .unicast)) — waiting for 07 01 01")
-
+        // Re-send the burst every ~2.5 s until the dash answers: the first burst
+        // is easily lost while iOS is still settling onto the dash AP (which has
+        // no internet, so iOS may be mid-decision about leaving it).
         let deadline = Date().addingTimeInterval(Self.authTimeout)
+        var lastBurst = Date.distantPast
         while !isAuthConfirmed(), Date() < deadline, !Task.isCancelled {
+            if Date().timeIntervalSince(lastBurst) >= 2.5 {
+                lastBurst = Date()
+                DiagnosticsLog.shared.log("auth", "initial burst sent (mode=\(controlMode)) — waiting for 07 01 01")
+                for pkt in DashCommands.initialBurst(hostname: hostname) {
+                    sock.send(pkt)
+                    try? await Task.sleep(nanoseconds: Self.burstPauseMs * 1_000_000)
+                }
+            }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         guard isAuthConfirmed() else {
-            fail("Auth timed out — no 07 01 01 from dash. Check SSID matches '\(ssid)'.")
+            let joined = DashWiFiManager.currentSSID() ?? "none (on cellular?)"
+            fail("Auth timed out — no reply from dash. Typed SSID '\(ssid)', phone Wi-Fi now: '\(joined)'. "
+                 + "If that isn't the RE_ network, re-join it in Settings and reconnect immediately.")
             return
         }
 
