@@ -81,7 +81,8 @@ final class DashSocket {
         }
     }
 
-    func sendRtp(_ data: Data) {
+    /// False when the kernel refused the packet (no route, Wi-Fi gone, closed socket).
+    func sendRtp(_ data: Data) -> Bool {
         sendTo(rtpFD, data: data, host: Self.dashIP, port: Self.rtpPort)
     }
 
@@ -110,15 +111,17 @@ final class DashSocket {
         return Int(v)
     }
 
-    private func sendTo(_ fd: Int32, data: Data, host: String, port: UInt16) {
+    @discardableResult
+    private func sendTo(_ fd: Int32, data: Data, host: String, port: UInt16) -> Bool {
         var addr = Self.makeSockaddrIn(host: host, port: port)
-        _ = data.withUnsafeBytes { raw in
+        let sent = data.withUnsafeBytes { raw in
             withUnsafePointer(to: &addr) { aptr in
                 aptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
                     sendto(fd, raw.baseAddress, data.count, 0, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
                 }
             }
         }
+        return sent >= 0
     }
 
     private static func makeSockaddrIn(host: String, port: UInt16) -> sockaddr_in {

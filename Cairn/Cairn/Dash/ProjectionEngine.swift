@@ -32,8 +32,7 @@ final class ProjectionEngine {
         let counter = Counter()
         self.counter = counter
         let rtp = RtpPacketizer { [weak session] pkt in
-            session?.sendRtp(pkt)
-            counter.bumpPackets()
+            if session?.sendRtp(pkt) == true { counter.bumpPackets() }
         }
         self.rtp = rtp
         let idrCache = IdrCache()
@@ -256,7 +255,7 @@ final class ProjectionEngine {
             if tick % 8 == 0 {   // ~2 s
                 let s = stats()
                 DiagnosticsLog.shared.log("projection",
-                    "frames=\(s.frames) rtp=\(s.packets) dashDecoded=\(session.dashDecodedFrames) bg=\(bg)")
+                    "frames=\(s.frames) rtp=\(s.packets) dashDecoded=\(session.dashDecodedFrames) bg=\(bg) state=\(session.state.rawValue) rxAge=\(session.rxAgeSeconds)s")
             }
             try? await Task.sleep(nanoseconds: 250_000_000)   // 4 fps
         }

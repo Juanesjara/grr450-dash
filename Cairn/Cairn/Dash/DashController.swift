@@ -53,10 +53,14 @@ final class DashController: ObservableObject {
         }.store(in: &cancellables)
 
         // Auto-start projection the moment auth succeeds (avoids the dash decoder watchdog).
-        session.$state.sink { [weak self] state in
-            guard let self else { return }
-            if state == .ready, self.engine == nil {
+        // receive(on:) because $state fires before the value is set, and startStreaming()
+        // checks session.state — without it the 4 Hz keep-alives never started.
+        session.$state.receive(on: DispatchQueue.main).sink { [weak self] state in
+            guard let self, state == .ready else { return }
+            if self.engine == nil {
                 self.project(self.nav.isNavigating ? .navigation : .testPattern)
+            } else {
+                self.session.startStreaming()   // reconnected after an error
             }
         }.store(in: &cancellables)
 

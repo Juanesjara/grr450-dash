@@ -70,10 +70,23 @@ final class DashSession: ObservableObject {
     func startStreaming() {
         guard state == .ready else { return }
         setState(.streaming)
-        startKeepAlives()
+        // setState assigns on the main queue; the loops exit unless they see .streaming,
+        // so start them after that assignment.
+        DispatchQueue.main.async { self.startKeepAlives() }
     }
 
-    func sendRtp(_ packet: Data) { withSocket { $0.sendRtp(packet) } }
+    /// True only if the packet was really handed to the network.
+    func sendRtp(_ packet: Data) -> Bool {
+        var sent = false
+        withSocket { sent = $0.sendRtp(packet) }
+        return sent
+    }
+
+    /// Seconds since the dash last sent us anything (-1 = never).
+    var rxAgeSeconds: Int {
+        let last = lastRx()
+        return last > 0 ? Int((Self.nowMs() - last) / 1000) : -1
+    }
 
     func updateNavInfo(maneuver: Int, primaryDist: Int, primaryUnit: Int,
                        totalDist: Int, totalUnit: Int, etaHHMM: String? = nil) {
