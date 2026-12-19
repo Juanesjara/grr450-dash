@@ -41,7 +41,8 @@ final class DashController: ObservableObject {
         callObserver.onCall = { [weak self] in self?.session.updateCall(callerName: $0) }
 
         // System-player track -> dash media card (05 0D, sent by the session heartbeat).
-        nowPlaying.$track.sink { [weak self] track in
+        nowPlaying.$track.removeDuplicates().sink { [weak self] track in
+            DiagnosticsLog.shared.log("music", "dash card: \(track?.title ?? "none")")
             self?.session.updateNowPlaying(title: track?.title,
                                            album: track?.album ?? "",
                                            artist: track?.artist ?? "")

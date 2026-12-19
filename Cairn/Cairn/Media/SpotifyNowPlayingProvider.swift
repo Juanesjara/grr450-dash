@@ -124,7 +124,9 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
 
     func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
         isConnected = false
-        track = nil; artwork = nil; artworkURI = nil
+        // Keep the last song: iOS suspends Spotify ~30 s after a pause, and clearing it
+        // would blank the dash music menu and cover until playback resumes.
+        isPlaying = false
         statusMessage = "Disconnected from Spotify"
         DiagnosticsLog.shared.log("music", "spotify disconnect error: \(String(describing: error))")
         scheduleReconnect()
