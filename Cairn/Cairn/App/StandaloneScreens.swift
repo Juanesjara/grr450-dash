@@ -371,7 +371,7 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("About") {
-                    LabeledContent("App", value: "40NM40BHP")
+                    LabeledContent("App", value: "juanesjarar")
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
                     LabeledContent("Dash", value: "RE Tripper (Himalayan/Guerrilla 450)")
                 }

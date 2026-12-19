@@ -18,9 +18,9 @@ final class DashSession: ObservableObject {
 
     var onButton: ((UInt8) -> Void)?
     var onError: ((String) -> Void)?
-    var destinationName = "40NM40BHP"
+    var destinationName = "juanesjarar"
 
-    private let hostname = "40NM40BHP"
+    private let hostname = "juanesjarar"
     private let controlMode: DashSocket.ControlMode
     private let interfaceName: String?
 
@@ -111,7 +111,7 @@ final class DashSession: ObservableObject {
 
     /// New destination — refresh the dash route card (figures stale until next updateNavInfo).
     func updateRouteCard(name: String) {
-        destinationName = name.isEmpty ? "40NM40BHP" : name
+        destinationName = name.isEmpty ? "juanesjarar" : name
         lock.lock(); navActive = false; lock.unlock()
         if state == .ready || state == .streaming {
             withSocket { $0.send(self.liveRouteCard(projectionOn: true)) }

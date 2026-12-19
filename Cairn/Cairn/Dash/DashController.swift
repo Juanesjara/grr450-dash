@@ -25,7 +25,7 @@ final class DashController: ObservableObject {
 
     private var cancellables = Set<AnyCancellable>()
     private var destination: CLLocationCoordinate2D?
-    private var destinationName = "40NM40BHP"
+    private var destinationName = "juanesjarar"
 
     var connState: DashState { session.state }
     var dashDecoded: Int { session.dashDecodedFrames }

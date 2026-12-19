@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>40NM40BHP</string>
+	<string>juanesjarar</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -44,15 +44,15 @@
 	<key>SpotifyRedirectURL</key>
 	<string>guerrilladash://callback</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>40NM40BHP streams navigation to your Royal Enfield Tripper dash over its local Wi-Fi.</string>
+	<string>juanesjarar streams navigation to your Royal Enfield Tripper dash over its local Wi-Fi.</string>
 	<key>NSAppleMusicUsageDescription</key>
-	<string>40NM40BHP reads what's playing in Apple Music to show the track on your bike dash and in the Now Playing sheet, and to let the dash joystick control playback.</string>
+	<string>juanesjarar reads what's playing in Apple Music to show the track on your bike dash and in the Now Playing sheet, and to let the dash joystick control playback.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>40NM40BHP keeps navigating to the bike dash with the phone screen off, which needs background location access.</string>
+	<string>juanesjarar keeps navigating to the bike dash with the phone screen off, which needs background location access.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>40NM40BHP uses your location for turn-by-turn navigation shown on the bike dash.</string>
+	<string>juanesjarar uses your location for turn-by-turn navigation shown on the bike dash.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>40NM40BHP lets you choose photos and videos to show as a dash wallpaper.</string>
+	<string>juanesjarar lets you choose photos and videos to show as a dash wallpaper.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
