@@ -47,14 +47,6 @@ struct NowPlayingSheet: View {
                         .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
-                VStack(spacing: DesignTokens.Spacing.tight) {
-                    Text("Cover size in the dash music menu")
-                        .font(DesignTokens.Typography.caption).foregroundStyle(.secondary)
-                    Picker("Cover size in the dash music menu", selection: $provider.dashCoverSide) {
-                        ForEach(MusicNowPlayingController.dashCoverSides, id: \.self) { Text("\($0)").tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                }
                 spotifySection
             }
             .padding(DesignTokens.Spacing.screen)

@@ -42,9 +42,7 @@ final class DashController: ObservableObject {
         callObserver.onCall = { [weak self] in self?.session.updateCall(callerName: $0) }
 
         // Song + cover -> the dash's own music menu (sent by the session's 1 Hz loop).
-        let cover = nowPlaying.$artwork.removeDuplicates { $0 === $1 }
-            .combineLatest(nowPlaying.$dashCoverSide.removeDuplicates())
-            .map { Self.coverPackets($0, side: $1) }
+        let cover = nowPlaying.$artwork.removeDuplicates { $0 === $1 }.map(Self.coverPackets)
         nowPlaying.$track.combineLatest(nowPlaying.$isPlaying, cover).sink { [weak self] track, playing, cover in
             let card = track.flatMap { t in
                 t.title.isEmpty ? nil : DashSession.MusicCard(title: t.title, album: t.album, artist: t.artist,
@@ -94,15 +92,16 @@ final class DashController: ObservableObject {
         nav.onReroute = { [weak self] from in self?.reroute(from: from) }
     }
 
-    private static func coverPackets(_ image: UIImage?, side: Int) -> [Data] {
+    /// The dash's music menu only shows a 75x75 JPEG: bigger ones make the cover disappear
+    /// (tried on our Guerrilla 450). The dash draws that screen, so its layout can't change.
+    private static func coverPackets(_ image: UIImage?) -> [Data] {
         guard let image else { return [] }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
-        let rect = CGRect(x: 0, y: 0, width: side, height: side)
+        let rect = CGRect(x: 0, y: 0, width: 75, height: 75)
         let jpeg = UIGraphicsImageRenderer(bounds: rect, format: format)
             .jpegData(withCompressionQuality: 0.5) { _ in image.draw(in: rect) }
-        DiagnosticsLog.shared.log("music", "dash cover \(side)px, \(jpeg.count) bytes")
         return DashCommands.albumArt(jpeg: jpeg)
     }
 
