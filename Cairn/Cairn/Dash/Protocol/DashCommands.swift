@@ -182,6 +182,7 @@ enum DashCommands {
 
     // ── Active navigation info (0x007E-family, ~1 Hz while guiding) ───────
     static let navManeuverContinue = 0x0B
+    static let navManeuverNone = 0xFF   // hides the turn bubble
     static let navUnitKmTenths = 0x10   // distance field = km × 10
     static let navUnitMeters = 0x30
     private static let navHdr = "00000000020100054B31472000"

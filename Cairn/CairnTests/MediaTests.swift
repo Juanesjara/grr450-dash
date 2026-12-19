@@ -76,6 +76,11 @@ final class NowPlayingPacketTests: XCTestCase {
         XCTAssertNotNil(pkt.range(of: Data("Song\u{0}Album\u{0}Artist".utf8)))
     }
 
+    func testRouteCardCanHideTheTurnBubble() {
+        let pkt = DashCommands.routeCard(title: "X", projectionOn: true, maneuver: DashCommands.navManeuverNone)
+        XCTAssertNotNil(pkt.range(of: Data([0x05, 0x02, 0x00, 0x01, 0xFF])))
+    }
+
     func testAccentsGoAsLatin1() {
         let pkt = DashCommands.nowPlaying(title: "Canción", album: "", artist: "")
         XCTAssertNotNil(pkt.range(of: Data([0x43, 0x61, 0x6E, 0x63, 0x69, 0xF3, 0x6E, 0x00])))

@@ -50,12 +50,7 @@ final class DashIdleRenderer {
         }
     }
 
-    /// The dash paints its own turn bubble over the bottom-left of the video (about
-    /// x < 136, y > 152, measured on a Guerrilla 450), and the round bezel hides the
-    /// corners. This column is clear of both.
-    private static let musicColumn = (x: CGFloat(146), width: CGFloat(308))
-
-    /// Music screen: cover + title + artist.
+    /// Music screen: cover + title + artist, centred because the round bezel hides the corners.
     func drawMusic() {
         UIColor(white: 0.05, alpha: 1).setFill()
         UIRectFill(CGRect(origin: .zero, size: DashFrame.size))
@@ -63,8 +58,7 @@ final class DashIdleRenderer {
         let np = nowPlaying ?? NowPlaying(title: "No music playing", artist: "", artwork: nil)
         npLock.unlock()
         let side: CGFloat = 160
-        let column = Self.musicColumn
-        np.artwork?.draw(in: CGRect(x: column.x + (column.width - side) / 2, y: 30, width: side, height: side))
+        np.artwork?.draw(in: CGRect(x: (DashFrame.size.width - side) / 2, y: 30, width: side, height: side))
         let textY: CGFloat = np.artwork == nil ? 115 : 200
         drawCentered(np.title, y: textY, size: 26, color: .white)
         drawCentered(np.artist, y: textY + 34, size: 18, color: .lightGray)
@@ -74,7 +68,7 @@ final class DashIdleRenderer {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         style.lineBreakMode = .byTruncatingTail
-        (text as NSString).draw(in: CGRect(x: Self.musicColumn.x, y: y, width: Self.musicColumn.width, height: size + 8),
+        (text as NSString).draw(in: CGRect(x: 68, y: y, width: DashFrame.size.width - 136, height: size + 8),
                                 withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold),
                                                  .foregroundColor: color, .paragraphStyle: style])
     }

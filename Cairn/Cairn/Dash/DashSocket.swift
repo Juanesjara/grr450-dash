@@ -67,10 +67,11 @@ final class DashSocket {
     }
 
     /// Send a K1G control packet (rolling seq patched here, like the Kotlin `send`).
-    func send(_ data: Data) {
+    /// `once`: a single copy even in `.both` mode, for data the dash assembles from pieces.
+    func send(_ data: Data, once: Bool = false) {
         let s = nextSeq()
         let pkt = K1GPacket.patchSeq(data, seq: s)
-        switch controlMode {
+        switch once && controlMode == .both ? .unicast : controlMode {
         case .broadcast:
             sendTo(txFD, data: pkt, host: Self.broadcastIP, port: Self.ctrlPort)
         case .unicast:

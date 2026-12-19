@@ -182,13 +182,13 @@ final class DashSession: ObservableObject {
         sock.send(DashCommands.navContext()); try? await sleep(40)
         sock.send(DashCommands.emptyLists()); try? await sleep(40)
         for i in 0..<4 {
-            sock.send(DashCommands.routeCard(title: destinationName, projectionOn: false))
+            sock.send(liveRouteCard(projectionOn: false))
             try? await sleep(i < 1 ? 100 : 500)
         }
         sock.send(DashCommands.projectionFrame()); try? await sleep(60)
         sock.send(DashCommands.navPlaceholder()); try? await sleep(10)
         sock.send(DashCommands.navStart()); try? await sleep(40)            // z2, ONCE
-        sock.send(DashCommands.routeCard(title: destinationName, projectionOn: true))
+        sock.send(liveRouteCard(projectionOn: true))
     }
 
     private func startReceiveLoop(_ sock: DashSocket) {
@@ -309,6 +309,7 @@ final class DashSession: ObservableObject {
             guard let self else { return }
             var prevCaller: String?
             var shown: MusicCard?
+            var round = 0
             while !Task.isCancelled, self.state == .streaming {
                 let c = self.currentCaller()
                 if let c { self.withSocket { $0.send(DashCommands.callNotify(c)) } }
@@ -319,21 +320,27 @@ final class DashSession: ObservableObject {
                     self.withSocket {
                         $0.send(DashCommands.musicActive(true))
                         $0.send(DashCommands.nowPlaying(title: card.title, album: card.album, artist: card.artist))
-                        $0.send(DashCommands.musicHasCover(!card.cover.isEmpty))
+                        if card.cover.isEmpty { $0.send(DashCommands.musicHasCover(false)) }
                         $0.send(DashCommands.musicPlaying(card.playing))
                     }
                     if card.title != shown?.title || card.playing != shown?.playing {
                         DiagnosticsLog.shared.log("music", "dash card: \(card.title) playing=\(card.playing)")
                     }
-                    // ponytail: the cover goes once per picture, so a lost UDP slice means no cover
-                    // until the next song; resend every few seconds if that shows up on the bike.
-                    if card.cover != shown?.cover, !card.cover.isEmpty {
+                    // Again every 5 rounds: the dash forgets what it isn't told for ~10 s, and the
+                    // music menu may be opened long after the song started.
+                    let newCover = card.cover != shown?.cover
+                    if newCover { round = 0 }
+                    if !card.cover.isEmpty, round % 5 == 0 {
+                        self.withSocket { $0.send(DashCommands.musicHasCover(true)) }
                         for slice in card.cover {
-                            self.withSocket { $0.send(slice) }
+                            self.withSocket { $0.send(slice, once: true) }
                             try? await self.sleep(10)
                         }
-                        DiagnosticsLog.shared.log("music", "dash cover sent in \(card.cover.count) slices")
+                        if newCover {
+                            DiagnosticsLog.shared.log("music", "dash cover sent in \(card.cover.count) slices")
+                        }
                     }
+                    round += 1
                 } else if shown != nil {
                     self.withSocket { $0.send(DashCommands.musicActive(false)) }
                     DiagnosticsLog.shared.log("music", "dash card: none")
@@ -351,7 +358,10 @@ final class DashSession: ObservableObject {
                                           maneuver: navManeuver, primaryUnit: navPrimaryUnit,
                                           totalDist: navTotalDist, totalUnit: navTotalUnit, etaHHMM: navEta)
         }
-        return DashCommands.routeCard(title: destinationName, projectionOn: projectionOn)
+        // No route: hide the dash's turn bubble. While it is hidden the dash may not pass the
+        // joystick on over the video (seen by REau); its own menus keep working.
+        return DashCommands.routeCard(title: destinationName, projectionOn: projectionOn,
+                                      maneuver: DashCommands.navManeuverNone)
     }
 
     // ── small synchronized accessors ───────────────────────────────────────
