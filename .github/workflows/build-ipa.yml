@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: macos-latest
@@ -42,6 +44,16 @@ jobs:
         with:
           name: Cairn-unsigned-ipa
           path: Cairn-unsigned.ipa
+      - name: Publicar en Release "latest-build" (link fijo)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-build -y --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create latest-build Cairn-unsigned.ipa -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease \
+            -t "Último build (${GITHUB_SHA::7})" \
+            -n "IPA sin firmar del commit $GITHUB_SHA. Instalar con iloader."
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
