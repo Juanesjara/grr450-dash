@@ -28,6 +28,13 @@ final class MusicNowPlayingController: ObservableObject {
         didSet { apple.volume = volume }
     }
 
+    /// Side in px of the cover sent to the dash's music menu. 75 is the known-good size; the dash
+    /// seems to draw it 1:1, so bigger ones are there to try on the bike.
+    static let dashCoverSides = [75, 90, 105, 120, 140, 160]
+    @Published var dashCoverSide = UserDefaults.standard.object(forKey: "dashCoverSide") as? Int ?? 75 {
+        didSet { UserDefaults.standard.set(dashCoverSide, forKey: "dashCoverSide") }
+    }
+
     private var cancellables = Set<AnyCancellable>()
 
     init() {
