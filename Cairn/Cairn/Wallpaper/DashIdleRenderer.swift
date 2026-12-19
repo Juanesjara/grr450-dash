@@ -22,7 +22,7 @@ final class DashIdleRenderer {
     private var lastVideoDecode: Double = 0
 
     // Music screen: set from the main thread, drawn from the projection loop.
-    private struct NowPlaying { let title: String, artist: String, artwork: UIImage? }
+    private struct NowPlaying { let title: String, artist: String, artwork: UIImage?, backdrop: UIImage? }
     private let npLock = NSLock()
     private var nowPlaying: NowPlaying?
     private var npRevision = 0
@@ -31,8 +31,10 @@ final class DashIdleRenderer {
     var nowPlayingRevision: Int { npLock.lock(); defer { npLock.unlock() }; return npRevision }
 
     func setNowPlaying(title: String?, artist: String, artwork: UIImage?) {
-        let new = title.map { NowPlaying(title: $0, artist: artist, artwork: artwork) }
         npLock.lock(); defer { npLock.unlock() }
+        // Composed once per cover, not on every frame.
+        let backdrop = artwork === nowPlaying?.artwork ? nowPlaying?.backdrop : artwork.map(Self.makeBackdrop)
+        let new = title.map { NowPlaying(title: $0, artist: artist, artwork: artwork, backdrop: backdrop) }
         if new?.title != nowPlaying?.title || new?.artist != nowPlaying?.artist
             || (new?.artwork == nil) != (nowPlaying?.artwork == nil) { npRevision += 1 }
         nowPlaying = new
@@ -50,25 +52,48 @@ final class DashIdleRenderer {
         }
     }
 
-    /// Music screen: cover + title + artist, centred because the round bezel hides the corners.
+    /// Height of the black strip with the title, under the cover.
+    private static let stripHeight: CGFloat = 58
+
+    /// Music screen: the whole cover over a blurred copy of itself, title and artist in a black strip.
     func drawMusic() {
-        UIColor(white: 0.05, alpha: 1).setFill()
+        UIColor.black.setFill()
         UIRectFill(CGRect(origin: .zero, size: DashFrame.size))
         npLock.lock()
-        let np = nowPlaying ?? NowPlaying(title: "No music playing", artist: "", artwork: nil)
+        let np = nowPlaying ?? NowPlaying(title: "No music playing", artist: "", artwork: nil, backdrop: nil)
         npLock.unlock()
-        let side: CGFloat = 160
-        np.artwork?.draw(in: CGRect(x: (DashFrame.size.width - side) / 2, y: 30, width: side, height: side))
-        let textY: CGFloat = np.artwork == nil ? 115 : 200
-        drawCentered(np.title, y: textY, size: 26, color: .white)
-        drawCentered(np.artist, y: textY + 34, size: 18, color: .lightGray)
+        np.backdrop?.draw(at: .zero)
+        let textY = np.backdrop == nil ? 115 : DashFrame.size.height - Self.stripHeight + 5
+        drawCentered(np.title, y: textY, size: 24, color: .white)
+        drawCentered(np.artist, y: textY + 29, size: 16, color: .lightGray)
+    }
+
+    private static func makeBackdrop(_ cover: UIImage) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        // Blur by shrinking and stretching: plain CPU drawing, because songs also change
+        // with the phone locked, where iOS refuses GPU work (Core Image).
+        let tinySize = CGSize(width: 12, height: 12)
+        let tiny = UIGraphicsImageRenderer(size: tinySize, format: format).image { _ in
+            cover.draw(in: CGRect(origin: .zero, size: tinySize))
+        }
+        let size = CGSize(width: DashFrame.size.width, height: DashFrame.size.height - stripHeight)
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            ctx.cgContext.interpolationQuality = .high
+            tiny.draw(in: CGRect(x: -20, y: (size.height - size.width) / 2 - 20,
+                                 width: size.width + 40, height: size.width + 40))
+            UIColor(white: 0, alpha: 0.45).setFill()
+            ctx.fill(CGRect(origin: .zero, size: size), blendMode: .normal)
+            cover.draw(in: CGRect(x: (size.width - size.height) / 2, y: 0, width: size.height, height: size.height))
+        }
     }
 
     private func drawCentered(_ text: String, y: CGFloat, size: CGFloat, color: UIColor) {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         style.lineBreakMode = .byTruncatingTail
-        (text as NSString).draw(in: CGRect(x: 68, y: y, width: DashFrame.size.width - 136, height: size + 8),
+        (text as NSString).draw(in: CGRect(x: 50, y: y, width: DashFrame.size.width - 100, height: size + 8),
                                 withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold),
                                                  .foregroundColor: color, .paragraphStyle: style])
     }
