@@ -21,16 +21,55 @@ final class DashIdleRenderer {
     private var videoDuration: Double = 0
     private var lastVideoDecode: Double = 0
 
+    // Now-playing overlay: set from the main thread, drawn from the projection loop.
+    private struct NowPlaying { let title: String, artist: String, artwork: UIImage? }
+    private let npLock = NSLock()
+    private var nowPlaying: NowPlaying?
+    private var npRevision = 0
+
+    /// Bumped when the song (or the presence of its cover) changes.
+    var nowPlayingRevision: Int { npLock.lock(); defer { npLock.unlock() }; return npRevision }
+
+    func setNowPlaying(title: String?, artist: String, artwork: UIImage?) {
+        let new = title.map { NowPlaying(title: $0, artist: artist, artwork: artwork) }
+        npLock.lock(); defer { npLock.unlock() }
+        if new?.title != nowPlaying?.title || new?.artist != nowPlaying?.artist
+            || (new?.artwork == nil) != (nowPlaying?.artwork == nil) { npRevision += 1 }
+        nowPlaying = new
+    }
+
     func draw(into ctx: CGContext, info: DashWallpaperInfo?) {
         // UIKit drawing (the context is flipped + pushed by PixelBufferFactory).
         UIColor(white: 0.05, alpha: 1).setFill()
         UIRectFill(CGRect(origin: .zero, size: DashFrame.size))
-        guard let info else { return }
-        switch info.kind {
-        case .image: drawImage(ctx, info)
-        case .gif: drawGif(ctx, info)
-        case .video: drawVideo(ctx, info)
+        switch info?.kind {
+        case .image: drawImage(ctx, info!)
+        case .gif: drawGif(ctx, info!)
+        case .video: drawVideo(ctx, info!)
+        case nil: break
         }
+        npLock.lock(); let np = nowPlaying; npLock.unlock()
+        if let np { drawNowPlaying(np) }
+    }
+
+    /// Cover + title + artist, centred because the round bezel hides the corners.
+    private func drawNowPlaying(_ np: NowPlaying) {
+        UIColor(white: 0, alpha: 0.5).setFill()
+        UIRectFillUsingBlendMode(CGRect(origin: .zero, size: DashFrame.size), .normal)
+        let side: CGFloat = 160
+        np.artwork?.draw(in: CGRect(x: (DashFrame.size.width - side) / 2, y: 30, width: side, height: side))
+        let textY: CGFloat = np.artwork == nil ? 115 : 200
+        drawCentered(np.title, y: textY, size: 26, color: .white)
+        drawCentered(np.artist, y: textY + 34, size: 18, color: .lightGray)
+    }
+
+    private func drawCentered(_ text: String, y: CGFloat, size: CGFloat, color: UIColor) {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        style.lineBreakMode = .byTruncatingTail
+        (text as NSString).draw(in: CGRect(x: 68, y: y, width: DashFrame.size.width - 136, height: size + 8),
+                                withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold),
+                                                 .foregroundColor: color, .paragraphStyle: style])
     }
 
     func release() {

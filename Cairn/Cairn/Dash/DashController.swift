@@ -47,6 +47,11 @@ final class DashController: ObservableObject {
                                            artist: track?.artist ?? "")
         }.store(in: &cancellables)
 
+        // Cover + title on the dash wallpaper.
+        nowPlaying.$track.combineLatest(nowPlaying.$artwork).sink { [weak self] track, artwork in
+            self?.engine?.setNowPlaying(track, artwork: artwork)
+        }.store(in: &cancellables)
+
         // Auto-start projection the moment auth succeeds (avoids the dash decoder watchdog).
         session.$state.sink { [weak self] state in
             guard let self else { return }
@@ -97,6 +102,7 @@ final class DashController: ObservableObject {
         e.navRenderer = navRenderer
         e.mode = mode
         e.wallpaper = currentWallpaper
+        e.setNowPlaying(nowPlaying.track, artwork: nowPlaying.artwork)
         if engine == nil {
             e.start()
             startBackgroundKeepAlive()

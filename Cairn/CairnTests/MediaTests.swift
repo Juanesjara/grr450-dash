@@ -1,4 +1,6 @@
 import XCTest
+import UIKit
+import CoreVideo
 @testable import Cairn
 
 final class MediaCommandRouterTests: XCTestCase {
@@ -41,6 +43,30 @@ final class MusicSourcePreferenceTests: XCTestCase {
         XCTAssertEqual(t.artist, "A One, B Two")
         XCTAssertEqual(t.album, "Album")
         XCTAssertEqual(t.duration, 213, accuracy: 0.001)
+    }
+}
+
+final class NowPlayingOverlayTests: XCTestCase {
+    func testCoverIsDrawnAndRevisionTracksSong() throws {
+        let renderer = DashIdleRenderer()
+        let red = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).image {
+            UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 10, height: 10))
+        }
+        func coverPixelRed() throws -> UInt8 {
+            let pb = try XCTUnwrap(PixelBufferFactory().draw { renderer.draw(into: $0, info: nil) })
+            CVPixelBufferLockBaseAddress(pb, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+            let p = try XCTUnwrap(CVPixelBufferGetBaseAddress(pb)).assumingMemoryBound(to: UInt8.self)
+            return p[110 * CVPixelBufferGetBytesPerRow(pb) + (DashFrame.width / 2) * 4 + 2]   // BGRA
+        }
+        XCTAssertLessThan(try coverPixelRed(), 50)
+        renderer.setNowPlaying(title: "Song", artist: "A", artwork: red)
+        XCTAssertGreaterThan(try coverPixelRed(), 200)
+        let rev = renderer.nowPlayingRevision
+        renderer.setNowPlaying(title: "Song", artist: "A", artwork: red)
+        XCTAssertEqual(renderer.nowPlayingRevision, rev)
+        renderer.setNowPlaying(title: "Other", artist: "A", artwork: red)
+        XCTAssertEqual(renderer.nowPlayingRevision, rev + 1)
     }
 }
 

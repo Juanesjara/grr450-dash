@@ -68,14 +68,14 @@ final class DashEncoder {
         VTCompressionSessionPrepareToEncodeFrames(session)
     }
 
-    func encode(pixelBuffer: CVPixelBuffer, ptsMs: Int64) {
+    func encode(pixelBuffer: CVPixelBuffer, ptsMs: Int64, keyframe: Bool = false) {
         sessionLock.lock()
         let session = self.session
         sessionLock.unlock()
         guard let session else { return }
 
         stateLock.lock()
-        let wantKey = forceKeyframe
+        let wantKey = forceKeyframe || keyframe
         forceKeyframe = false
         stateLock.unlock()
         let props: CFDictionary? = wantKey

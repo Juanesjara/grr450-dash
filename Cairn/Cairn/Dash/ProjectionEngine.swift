@@ -68,11 +68,16 @@ final class ProjectionEngine {
         private var last: Data?
         private var previous: Data?
         private var flip = false
+        private var replaceAll = false
         func store(_ d: Data) {
             lock.lock()
-            if d != last { previous = last; last = d }
+            if replaceAll { previous = nil; last = d; replaceAll = false }
+            else if d != last { previous = last; last = d }
             lock.unlock()
         }
+        /// The picture changed: the next stored IDR evicts both old ones (which stay
+        /// available until then, in case the encoder can't produce a new one).
+        func replaceOnNextStore() { lock.lock(); replaceAll = true; lock.unlock() }
         var value: Data? { lock.lock(); defer { lock.unlock() }; return last }
         var hasPair: Bool { lock.lock(); defer { lock.unlock() }; return previous != nil }
         /// Next bundle to replay: alternates between the last two when both exist.
@@ -110,6 +115,10 @@ final class ProjectionEngine {
     func stats() -> (frames: Int, packets: Int) {
         statsLock.lock(); let f = framesEncoded; statsLock.unlock()
         return (f, counter.value)
+    }
+
+    func setNowPlaying(_ track: NowPlayingTrack?, artwork: UIImage?) {
+        idle.setNowPlaying(title: track?.title, artist: track?.artist ?? "", artwork: artwork)
     }
 
     func start() {
@@ -165,6 +174,8 @@ final class ProjectionEngine {
         var lastResetMs: Int64 = 0
         var fallbackActive = false
         var idrReplays = 0
+        var songRevision = idle.nowPlayingRevision
+        var bgRefreshFrames = 0
         while !Task.isCancelled {
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
             let pts = nowMs - startMs
@@ -183,6 +194,29 @@ final class ProjectionEngine {
                 }
             }
 
+            // Song changed while in the background: try to encode the new picture once
+            // (two IDRs, so replay can alternate them). If iOS refuses the encoder, the
+            // old cached IDR keeps playing.
+            let revision = idle.nowPlayingRevision
+            if revision != songRevision {
+                songRevision = revision
+                if bg, mode == .wallpaper {
+                    encoder.reset()
+                    idrCache.replaceOnNextStore()
+                    bgRefreshFrames = 2
+                }
+            }
+            let refreshing = bg && bgRefreshFrames > 0
+            if refreshing {
+                if let buffer = factory.draw({ self.idle.draw(into: $0, info: self.wallpaper) }) {
+                    encoder.encode(pixelBuffer: buffer, ptsMs: pts, keyframe: true)
+                }
+                bgRefreshFrames -= 1
+                if bgRefreshFrames == 0 {
+                    DiagnosticsLog.shared.log("encoder", "background song refresh done (failed=\(encoder.failed))")
+                }
+            }
+
             if bg || encoder.failed {
                 // No hardware encoder available: keep the dash fed with the last IDR
                 // (≈2 fps). For a static wallpaper this keeps the image on screen.
@@ -192,7 +226,8 @@ final class ProjectionEngine {
                     DiagnosticsLog.shared.log("projection",
                         "fallback: replaying cached IDR (bg=\(bg) failed=\(encoder.failed) cached=\(idrCache.value != nil) pair=\(idrCache.hasPair))")
                 }
-                if tick % 2 == 0, let idr = idrCache.next() {
+                // Skipped while refreshing: the encoder callback is feeding the packetizer.
+                if tick % 2 == 0, !refreshing, let idr = idrCache.next() {
                     rtp.packetize(nal: idr, endOfAU: true, wallClockMs: nowMs)
                     idrReplays += 1
                     if idrReplays % 20 == 0 {   // ~10 s

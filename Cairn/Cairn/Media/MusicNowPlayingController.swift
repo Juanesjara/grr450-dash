@@ -31,8 +31,12 @@ final class MusicNowPlayingController: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     init() {
-        apple.objectWillChange.sink { [weak self] _ in self?.recompute() }.store(in: &cancellables)
-        spotify.objectWillChange.sink { [weak self] _ in self?.recompute() }.store(in: &cancellables)
+        // objectWillChange fires *before* the value changes: hop to the next main-queue
+        // pass so recompute() reads the new track/artwork, not the previous ones.
+        apple.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.recompute() }.store(in: &cancellables)
+        spotify.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.recompute() }.store(in: &cancellables)
         recompute()
     }
 

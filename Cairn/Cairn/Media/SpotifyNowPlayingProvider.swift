@@ -21,7 +21,10 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
     @Published private(set) var elapsed: TimeInterval = 0
     @Published private(set) var artwork: UIImage?
     @Published private(set) var isConnected = false
-    @Published private(set) var statusMessage: String?
+    @Published private(set) var statusMessage: String? {
+        didSet { DiagnosticsLog.shared.log("music", "spotify: \(statusMessage ?? "-")") }
+    }
+    private var artworkURI: String?
 
     let isConfigured: Bool
     private var appRemote: SPTAppRemote?
@@ -32,6 +35,8 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
         let redirectString = Bundle.main.object(forInfoDictionaryKey: "SpotifyRedirectURL") as? String ?? "guerrilladash://callback"
         isConfigured = !clientID.isEmpty && redirectString.hasPrefix("guerrilladash://")
         super.init()
+        // Sideloaders rewrite the bundle ID; this is the one to register in Spotify's dashboard.
+        DiagnosticsLog.shared.log("music", "spotify configured=\(isConfigured) bundle=\(Bundle.main.bundleIdentifier ?? "?")")
         guard isConfigured, let redirectURL = URL(string: redirectString) else {
             statusMessage = "Spotify not configured (set SpotifyClientID in Info.plist)"
             return
@@ -96,12 +101,14 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
     func appRemote(_ appRemote: SPTAppRemote, didFailConnectionAttemptWithError error: Error?) {
         isConnected = false
         statusMessage = "Spotify connect failed — play music in Spotify first, then retry"
+        DiagnosticsLog.shared.log("music", "spotify connect error: \(String(describing: error))")
     }
 
     func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
         isConnected = false
-        track = nil
+        track = nil; artwork = nil; artworkURI = nil
         statusMessage = "Disconnected from Spotify"
+        DiagnosticsLog.shared.log("music", "spotify disconnect error: \(String(describing: error))")
     }
 
     // ── Player state ────────────────────────────────────────────────────────
@@ -113,9 +120,17 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
                                durationMs: Int(t.duration))
         isPlaying = !playerState.isPaused
         elapsed = TimeInterval(playerState.playbackPosition) / 1000.0
-        if let imageAPI = appRemote?.imageAPI {
-            imageAPI.fetchImage(forItem: t, with: CGSize(width: 300, height: 300), callback: { [weak self] image, _ in
-                self?.artwork = image as? UIImage
+        let uri = t.uri
+        if uri != artworkURI, let imageAPI = appRemote?.imageAPI {
+            artworkURI = uri
+            artwork = nil
+            imageAPI.fetchImage(forItem: t, with: CGSize(width: 300, height: 300), callback: { [weak self] image, error in
+                guard let self, self.artworkURI == uri else { return }   // song already changed
+                self.artwork = image as? UIImage
+                if self.artwork == nil {
+                    self.artworkURI = nil   // retry on the next player state
+                    DiagnosticsLog.shared.log("music", "artwork fetch failed: \(String(describing: error))")
+                }
             })
         }
     }
