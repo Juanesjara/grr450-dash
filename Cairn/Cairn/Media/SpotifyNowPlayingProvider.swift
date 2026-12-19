@@ -63,18 +63,22 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
         return sessionManager.application(UIApplication.shared, open: url, options: [:])
     }
 
+    // SPTSessionManager calls back on a background thread. App Remote must be used from
+    // the main thread: connect() from here hangs with neither success nor failure.
     func sessionManager(manager: SPTSessionManager, didFailWith error: Error) {
-        statusMessage = "Spotify auth failed: \(error.localizedDescription)"
+        DispatchQueue.main.async { self.statusMessage = "Spotify auth failed: \(error.localizedDescription)" }
     }
 
     func sessionManager(manager: SPTSessionManager, didRenew session: SPTSession) {
-        appRemote?.connectionParameters.accessToken = session.accessToken
+        DispatchQueue.main.async { self.appRemote?.connectionParameters.accessToken = session.accessToken }
     }
 
     func sessionManager(manager: SPTSessionManager, didInitiate session: SPTSession) {
-        appRemote?.connectionParameters.accessToken = session.accessToken
-        statusMessage = "Authorized — connecting…"
-        connect()
+        DispatchQueue.main.async {
+            self.appRemote?.connectionParameters.accessToken = session.accessToken
+            self.statusMessage = "Authorized — connecting…"
+            self.connect()
+        }
     }
 
     // ── Connection ──────────────────────────────────────────────────────────
