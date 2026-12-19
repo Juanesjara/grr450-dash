@@ -73,9 +73,30 @@ final class MusicNowPlayingController: ObservableObject {
     func handleOpenURL(_ url: URL) -> Bool { spotify.handleOpenURL(url) }
 
     // ── Transport: routed to the active source; volume is always system volume ──
-    func togglePlayPause() { source == .spotify ? spotify.togglePlayPause() : apple.togglePlayPause() }
-    func nextTrack() { source == .spotify ? spotify.nextTrack() : apple.nextTrack() }
-    func previousTrack() { source == .spotify ? spotify.previousTrack() : apple.previousTrack() }
+    // With no known source (e.g. Spotify playing but App Remote not connected) do
+    // nothing: falling back to the system Music player would stop Spotify, start
+    // Apple Music and pull the user out of the sheet.
+    func togglePlayPause() {
+        switch source {
+        case .spotify: spotify.togglePlayPause()
+        case .appleMusic: apple.togglePlayPause()
+        case .none: DiagnosticsLog.shared.log("music", "play/pause ignored — no connected source")
+        }
+    }
+    func nextTrack() {
+        switch source {
+        case .spotify: spotify.nextTrack()
+        case .appleMusic: apple.nextTrack()
+        case .none: DiagnosticsLog.shared.log("music", "next ignored — no connected source")
+        }
+    }
+    func previousTrack() {
+        switch source {
+        case .spotify: spotify.previousTrack()
+        case .appleMusic: apple.previousTrack()
+        case .none: DiagnosticsLog.shared.log("music", "previous ignored — no connected source")
+        }
+    }
 
     func adjustVolume(by delta: Float) {
         volume = min(1, max(0, volume + delta))   // didSet -> apple.volume -> MPVolumeView slider
