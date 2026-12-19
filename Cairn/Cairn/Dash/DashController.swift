@@ -47,7 +47,7 @@ final class DashController: ObservableObject {
                                            artist: track?.artist ?? "")
         }.store(in: &cancellables)
 
-        // Cover + title on the dash wallpaper.
+        // Cover + title on the dash music screen.
         nowPlaying.$track.combineLatest(nowPlaying.$artwork).sink { [weak self] track, artwork in
             self?.engine?.setNowPlaying(track, artwork: artwork)
         }.store(in: &cancellables)
@@ -58,7 +58,8 @@ final class DashController: ObservableObject {
         session.$state.receive(on: DispatchQueue.main).sink { [weak self] state in
             guard let self, state == .ready else { return }
             if self.engine == nil {
-                self.project(self.nav.isNavigating ? .navigation : .testPattern)
+                self.project(self.nav.isNavigating ? .navigation
+                             : self.nowPlaying.track != nil ? .music : .testPattern)
             } else {
                 self.session.startStreaming()   // reconnected after an error
             }

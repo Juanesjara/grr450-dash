@@ -155,7 +155,9 @@ struct DashControlView: View {
                             controller.currentWallpaper = wallpaperStore.current
                             controller.project(.wallpaper)
                         }
-                        Text("Shows the current song's cover and title over the wallpaper. Test pattern and stream diagnostics live in Settings ▸ Diagnostics ▸ Logs.")
+                        .disabled(wallpaperStore.current == nil)
+                        Button("Project music") { controller.project(.music) }
+                        Text("Music shows the current song's cover and title. Test pattern and stream diagnostics live in Settings ▸ Diagnostics ▸ Logs.")
                             .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
                     }
                 }

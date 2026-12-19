@@ -21,7 +21,7 @@ final class DashIdleRenderer {
     private var videoDuration: Double = 0
     private var lastVideoDecode: Double = 0
 
-    // Now-playing overlay: set from the main thread, drawn from the projection loop.
+    // Music screen: set from the main thread, drawn from the projection loop.
     private struct NowPlaying { let title: String, artist: String, artwork: UIImage? }
     private let npLock = NSLock()
     private var nowPlaying: NowPlaying?
@@ -42,20 +42,21 @@ final class DashIdleRenderer {
         // UIKit drawing (the context is flipped + pushed by PixelBufferFactory).
         UIColor(white: 0.05, alpha: 1).setFill()
         UIRectFill(CGRect(origin: .zero, size: DashFrame.size))
-        switch info?.kind {
-        case .image: drawImage(ctx, info!)
-        case .gif: drawGif(ctx, info!)
-        case .video: drawVideo(ctx, info!)
-        case nil: break
+        guard let info else { return }
+        switch info.kind {
+        case .image: drawImage(ctx, info)
+        case .gif: drawGif(ctx, info)
+        case .video: drawVideo(ctx, info)
         }
-        npLock.lock(); let np = nowPlaying; npLock.unlock()
-        if let np { drawNowPlaying(np) }
     }
 
-    /// Cover + title + artist, centred because the round bezel hides the corners.
-    private func drawNowPlaying(_ np: NowPlaying) {
-        UIColor(white: 0, alpha: 0.5).setFill()
-        UIRectFillUsingBlendMode(CGRect(origin: .zero, size: DashFrame.size), .normal)
+    /// Music screen: cover + title + artist, centred because the round bezel hides the corners.
+    func drawMusic() {
+        UIColor(white: 0.05, alpha: 1).setFill()
+        UIRectFill(CGRect(origin: .zero, size: DashFrame.size))
+        npLock.lock()
+        let np = nowPlaying ?? NowPlaying(title: "No music playing", artist: "", artwork: nil)
+        npLock.unlock()
         let side: CGFloat = 160
         np.artwork?.draw(in: CGRect(x: (DashFrame.size.width - side) / 2, y: 30, width: side, height: side))
         let textY: CGFloat = np.artwork == nil ? 115 : 200

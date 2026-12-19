@@ -46,14 +46,14 @@ final class MusicSourcePreferenceTests: XCTestCase {
     }
 }
 
-final class NowPlayingOverlayTests: XCTestCase {
+final class MusicScreenTests: XCTestCase {
     func testCoverIsDrawnAndRevisionTracksSong() throws {
         let renderer = DashIdleRenderer()
         let red = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).image {
             UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 10, height: 10))
         }
         func coverPixelRed() throws -> UInt8 {
-            let pb = try XCTUnwrap(PixelBufferFactory().draw { renderer.draw(into: $0, info: nil) })
+            let pb = try XCTUnwrap(PixelBufferFactory().draw { _ in renderer.drawMusic() })
             CVPixelBufferLockBaseAddress(pb, .readOnly)
             defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
             let p = try XCTUnwrap(CVPixelBufferGetBaseAddress(pb)).assumingMemoryBound(to: UInt8.self)

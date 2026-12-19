@@ -7,7 +7,7 @@ import UIKit
 /// what holds the dash connection open — without a video stream the dash drops the
 /// session ("Timeout!") after a few seconds.
 final class ProjectionEngine {
-    enum Mode { case testPattern, wallpaper, navigation }
+    enum Mode { case testPattern, wallpaper, music, navigation }
 
     private let session: DashSession
     private let encoder: DashEncoder
@@ -199,7 +199,7 @@ final class ProjectionEngine {
             let revision = idle.nowPlayingRevision
             if revision != songRevision {
                 songRevision = revision
-                if bg, mode == .wallpaper {
+                if bg, mode == .music {
                     encoder.reset()
                     idrCache.replaceOnNextStore()
                     bgRefreshFrames = 2
@@ -207,7 +207,7 @@ final class ProjectionEngine {
             }
             let refreshing = bg && bgRefreshFrames > 0
             if refreshing {
-                if let buffer = factory.draw({ self.idle.draw(into: $0, info: self.wallpaper) }) {
+                if let buffer = factory.draw({ _ in self.idle.drawMusic() }) {
                     encoder.encode(pixelBuffer: buffer, ptsMs: pts, keyframe: true)
                 }
                 bgRefreshFrames -= 1
@@ -243,6 +243,7 @@ final class ProjectionEngine {
                     switch self.mode {
                     case .testPattern: self.test.draw(into: ctx, ptsMs: pts)
                     case .wallpaper: self.idle.draw(into: ctx, info: self.wallpaper)
+                    case .music: self.idle.drawMusic()
                     case .navigation: self.navRenderer?.draw(into: ctx, ptsMs: pts)
                     }
                 }
