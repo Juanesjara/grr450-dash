@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import Security
 import SpotifyiOS
 
 /// Spotify playback via the official App Remote SDK: the Spotify app does the actual
@@ -46,6 +47,51 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
         remote.delegate = self
         appRemote = remote
         sessionManager = SPTSessionManager(configuration: configuration, delegate: self)
+        if let saved = Self.loadSession() {
+            sessionManager?.session = saved
+            remote.connectionParameters.accessToken = saved.accessToken
+            DiagnosticsLog.shared.log("music", "spotify session restored (expired=\(saved.isExpired))")
+            resume()
+        }
+    }
+
+    // ── Saved session ───────────────────────────────────────────────────────
+    // Keychain, because the session holds a long-lived refresh token. It survives app updates.
+    private static let keychainItem: [CFString: Any] = [kSecClass: kSecClassGenericPassword,
+                                                        kSecAttrService: "spotify-session"]
+
+    private static func loadSession() -> SPTSession? {
+        var query = keychainItem
+        query[kSecReturnData] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return try? NSKeyedUnarchiver.unarchivedObject(ofClass: SPTSession.self, from: data)
+    }
+
+    /// New or renewed session: keep it for the next launch and connect with it.
+    private func use(_ session: SPTSession) {
+        appRemote?.connectionParameters.accessToken = session.accessToken
+        if let data = try? NSKeyedArchiver.archivedData(withRootObject: session, requiringSecureCoding: true) {
+            var item = Self.keychainItem
+            SecItemDelete(item as CFDictionary)
+            item[kSecValueData] = data
+            // After first unlock: renewals also happen with the phone locked.
+            item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            let status = SecItemAdd(item as CFDictionary, nil)
+            DiagnosticsLog.shared.log("music", "spotify session saved (status=\(status))")
+        }
+        connect()
+    }
+
+    /// Connects with the session we have, renewing it first if it expired (they last about 1 h).
+    private func resume() {
+        guard !isConnected else { return }
+        if sessionManager?.session?.isExpired == true {
+            statusMessage = "Renewing Spotify session…"
+            sessionManager?.renewSession()
+        } else {
+            connect()
+        }
     }
 
     // ── Auth ────────────────────────────────────────────────────────────────
@@ -66,18 +112,20 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
     // SPTSessionManager calls back on a background thread. App Remote must be used from
     // the main thread: connect() from here hangs with neither success nor failure.
     func sessionManager(manager: SPTSessionManager, didFailWith error: Error) {
-        DispatchQueue.main.async { self.statusMessage = "Spotify auth failed: \(error.localizedDescription)" }
+        DispatchQueue.main.async {
+            self.statusMessage = "Spotify auth failed: \(error.localizedDescription)"
+            self.scheduleReconnect(after: 60)   // e.g. a renewal without internet on the dash Wi-Fi
+        }
     }
 
     func sessionManager(manager: SPTSessionManager, didRenew session: SPTSession) {
-        DispatchQueue.main.async { self.appRemote?.connectionParameters.accessToken = session.accessToken }
+        DispatchQueue.main.async { self.use(session) }
     }
 
     func sessionManager(manager: SPTSessionManager, didInitiate session: SPTSession) {
         DispatchQueue.main.async {
-            self.appRemote?.connectionParameters.accessToken = session.accessToken
             self.statusMessage = "Authorized — connecting…"
-            self.connect()
+            self.use(session)
         }
     }
 
@@ -89,14 +137,13 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
 
     /// iOS or Spotify drops the link now and then (e.g. Spotify suspended while paused).
     /// Retry every 5 s while we hold a token, so a ride doesn't need the phone.
-    // ponytail: the token lasts about an hour; a drop after that needs Connect Spotify again.
     private var reconnectPending = false
-    private func scheduleReconnect() {
+    private func scheduleReconnect(after seconds: TimeInterval = 5) {
         guard !reconnectPending, appRemote?.connectionParameters.accessToken != nil else { return }
         reconnectPending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             self?.reconnectPending = false
-            self?.connect()
+            self?.resume()
         }
     }
 
