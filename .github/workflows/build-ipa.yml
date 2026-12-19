@@ -1,0 +1,49 @@
+name: Build unsigned IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: Cairn
+    steps:
+      - uses: actions/checkout@v4
+      - name: Usar el Xcode más reciente
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Resolver paquetes
+        run: xcodebuild -resolvePackageDependencies -project Cairn.xcodeproj -scheme Cairn -clonedSourcePackagesDirPath ../spm
+      - name: Compilar sin firmar
+        run: |
+          set -o pipefail
+          xcodebuild build -project Cairn.xcodeproj -scheme Cairn -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath ../build -clonedSourcePackagesDirPath ../spm \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            | tee ../xcodebuild.log | grep -E "error:|BUILD" || true
+          test -d ../build/Build/Products/Release-iphoneos/Cairn.app
+      - name: Empaquetar .ipa
+        working-directory: .
+        run: |
+          rm -rf Payload && mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Cairn.app Payload/
+          zip -qry Cairn-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cairn-unsigned-ipa
+          path: Cairn-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
