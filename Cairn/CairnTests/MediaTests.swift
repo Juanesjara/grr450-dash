@@ -8,12 +8,12 @@ final class MediaCommandRouterTests: XCTestCase {
         XCTAssertEqual(MediaCommandRouter.command(forButtonCode: 0x13), .nextTrack)        // RIGHT
         XCTAssertEqual(MediaCommandRouter.command(forButtonCode: 0x14), .previousTrack)    // LEFT
         XCTAssertEqual(MediaCommandRouter.command(forButtonCode: 0x15), .togglePlayPause)  // DOWN
-        XCTAssertEqual(MediaCommandRouter.command(forButtonCode: 0x18), .togglePlayPause)  // CLICK
     }
 
     func testUnknownCodesAreIgnored() {
         XCTAssertNil(MediaCommandRouter.command(forButtonCode: 0x00))
         XCTAssertNil(MediaCommandRouter.command(forButtonCode: 0xFF))
+        XCTAssertNil(MediaCommandRouter.command(forButtonCode: 0x18))   // CLICK opens dash menus
         // Zoom codes (0x05/0x06/0x09/0x0A) are nav actions, not media commands.
         XCTAssertNil(MediaCommandRouter.command(forButtonCode: DashCommands.btn05))
         XCTAssertNil(MediaCommandRouter.command(forButtonCode: DashCommands.btn06))
