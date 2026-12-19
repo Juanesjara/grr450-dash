@@ -61,7 +61,7 @@ struct NavView: View {
 
             Section("Destination") {
                 HStack {
-                    TextField("Search a place (e.g. Manali)", text: $query)
+                    TextField("Search a place in Colombia", text: $query)
                         .onSubmit { search() }
                         .accessibilityLabel("Search destination")
                     Button("Search") { search() }.disabled(query.isEmpty)
@@ -153,20 +153,46 @@ struct NavView: View {
         Binding(get: { controller.voice.mode }, set: { controller.voice.mode = $0 })
     }
 
+    /// The whole country, San Andrés included.
+    private static let colombia = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 4.6, longitude: -74.3),
+        span: MKCoordinateSpan(latitudeDelta: 17.9, longitudeDelta: 15.1))
+
+    /// Near the rider first, then the whole country. Never outside Colombia.
     private func search() {
         searching = true
         searchedOnce = true
         searchError = nil
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = query
-        MKLocalSearch(request: request).start { response, error in
-            searching = false
-            if let error {
+        let text = query
+        // GPS only runs while projecting; otherwise the last position iOS knows is enough.
+        let here = controller.location.location?.coordinate ?? CLLocationManager().location?.coordinate
+        Task { @MainActor in
+            do {
+                var found: [MKMapItem] = []
+                if let here {
+                    found = try await places(text, in: MKCoordinateRegion(
+                        center: here, latitudinalMeters: 50_000, longitudinalMeters: 50_000), strict: false)
+                }
+                if found.isEmpty { found = try await places(text, in: Self.colombia, strict: true) }
+                results = found
+            } catch {
                 searchError = "Search failed: \(error.localizedDescription)"
                 results = []
-            } else {
-                results = response?.mapItems ?? []
             }
+            searching = false
+        }
+    }
+
+    private func places(_ text: String, in region: MKCoordinateRegion, strict: Bool) async throws -> [MKMapItem] {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = text
+        request.region = region
+        if strict, #available(iOS 18.0, *) { request.regionPriority = .required }
+        do {
+            return try await MKLocalSearch(request: request).start().mapItems
+                .filter { $0.placemark.isoCountryCode == "CO" }
+        } catch let error as MKError where error.code == .placemarkNotFound {
+            return []
         }
     }
 
