@@ -16,7 +16,7 @@ final class DiagnosticsLog {
 
     func log(_ tag: String, _ message: String) {
         let line = "[\(tag)] \(message)"
-        logger.info("\(line, privacy: .public)")
+        logger.notice("\(line, privacy: .public)")
         lock.lock()
         ring.append(line)
         if ring.count > maxEntries { ring.removeFirst(ring.count - maxEntries) }

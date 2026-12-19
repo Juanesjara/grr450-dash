@@ -59,11 +59,29 @@ final class ProjectionEngine {
     private let counter: Counter
 
     /// Latest SPS+PPS+IDR bundle emitted by `NalProcessor` (thread-safe).
+    /// Keeps the two most recent *distinct* bundles: replaying the very same IDR over
+    /// and over repeats its idr_pic_id, which a decoder may treat as the same picture
+    /// and never output. Alternating two IDRs (VideoToolbox varies idr_pic_id between
+    /// them) makes each replay a new picture.
     final class IdrCache {
         private let lock = NSLock()
-        private var bundle: Data?
-        func store(_ d: Data) { lock.lock(); bundle = d; lock.unlock() }
-        var value: Data? { lock.lock(); defer { lock.unlock() }; return bundle }
+        private var last: Data?
+        private var previous: Data?
+        private var flip = false
+        func store(_ d: Data) {
+            lock.lock()
+            if d != last { previous = last; last = d }
+            lock.unlock()
+        }
+        var value: Data? { lock.lock(); defer { lock.unlock() }; return last }
+        var hasPair: Bool { lock.lock(); defer { lock.unlock() }; return previous != nil }
+        /// Next bundle to replay: alternates between the last two when both exist.
+        func next() -> Data? {
+            lock.lock(); defer { lock.unlock() }
+            flip.toggle()
+            if flip, let p = previous { return p }
+            return last
+        }
     }
     private let idrCache: IdrCache
 
@@ -172,9 +190,9 @@ final class ProjectionEngine {
                     fallbackActive = true
                     idrReplays = 0
                     DiagnosticsLog.shared.log("projection",
-                        "fallback: replaying cached IDR (bg=\(bg) failed=\(encoder.failed) cached=\(idrCache.value != nil))")
+                        "fallback: replaying cached IDR (bg=\(bg) failed=\(encoder.failed) cached=\(idrCache.value != nil) pair=\(idrCache.hasPair))")
                 }
-                if tick % 2 == 0, let idr = idrCache.value {
+                if tick % 2 == 0, let idr = idrCache.next() {
                     rtp.packetize(nal: idr, endOfAU: true, wallClockMs: nowMs)
                     idrReplays += 1
                     if idrReplays % 20 == 0 {   // ~10 s

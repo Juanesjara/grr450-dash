@@ -89,6 +89,7 @@ final class DashController: ObservableObject {
         session.disconnect()
         // Location was only kept on to stay alive in the background while projecting.
         if !nav.isNavigating { location.stop() }
+        SilentAudioKeepAlive.shared.stop()
     }
 
     func project(_ mode: ProjectionEngine.Mode) {
@@ -111,7 +112,8 @@ final class DashController: ObservableObject {
             guard let self else { return }
             if self.location.authStatus == .notDetermined { self.location.requestAuthorization() }
             self.location.start()
-            DiagnosticsLog.shared.log("projection", "background keep-alive (location) on")
+            SilentAudioKeepAlive.shared.start()
+            DiagnosticsLog.shared.log("projection", "background keep-alive (location + silent audio) on")
         }
         if Thread.isMainThread { start() } else { DispatchQueue.main.async(execute: start) }
     }
