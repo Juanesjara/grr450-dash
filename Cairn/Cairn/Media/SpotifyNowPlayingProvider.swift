@@ -87,6 +87,19 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
         appRemote?.connect()
     }
 
+    /// iOS or Spotify drops the link now and then (e.g. Spotify suspended while paused).
+    /// Retry every 5 s while we hold a token, so a ride doesn't need the phone.
+    // ponytail: the token lasts about an hour; a drop after that needs Connect Spotify again.
+    private var reconnectPending = false
+    private func scheduleReconnect() {
+        guard !reconnectPending, appRemote?.connectionParameters.accessToken != nil else { return }
+        reconnectPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            self?.reconnectPending = false
+            self?.connect()
+        }
+    }
+
     func disconnect() {
         appRemote?.disconnect()
         isConnected = false
@@ -106,6 +119,7 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
         isConnected = false
         statusMessage = "Spotify connect failed — play music in Spotify first, then retry"
         DiagnosticsLog.shared.log("music", "spotify connect error: \(String(describing: error))")
+        scheduleReconnect()
     }
 
     func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
@@ -113,6 +127,7 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
         track = nil; artwork = nil; artworkURI = nil
         statusMessage = "Disconnected from Spotify"
         DiagnosticsLog.shared.log("music", "spotify disconnect error: \(String(describing: error))")
+        scheduleReconnect()
     }
 
     // ── Player state ────────────────────────────────────────────────────────
