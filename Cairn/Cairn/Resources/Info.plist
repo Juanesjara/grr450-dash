@@ -40,7 +40,7 @@
 		</dict>
 	</array>
 	<key>SpotifyClientID</key>
-	<string></string>
+	<string>bcd4fb3a14834314a734496fb0d86c65</string>
 	<key>SpotifyRedirectURL</key>
 	<string>guerrilladash://callback</string>
 	<key>NSLocalNetworkUsageDescription</key>
