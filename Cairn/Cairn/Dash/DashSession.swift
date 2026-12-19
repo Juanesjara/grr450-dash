@@ -48,10 +48,15 @@ final class DashSession: ObservableObject {
     private var navEta: String?
 
     // Now-playing + incoming-call.
-    private var npTitle: String?
-    private var npAlbum = ""
-    private var npArtist = ""
+    private var musicCard: MusicCard?
     private var caller: String?
+
+    /// What the dash's own music menu shows. `cover` holds ready-to-send 05 40 packets.
+    struct MusicCard {
+        var title: String, album: String, artist: String
+        var playing: Bool
+        var cover: [Data]
+    }
 
     private var tasks: [Task<Void, Never>] = []
     private var sessionTask: Task<Void, Never>?
@@ -96,8 +101,8 @@ final class DashSession: ObservableObject {
         lock.unlock()
     }
 
-    func updateNowPlaying(title: String?, album: String, artist: String) {
-        lock.lock(); npTitle = (title?.isEmpty == false) ? title : nil; npAlbum = album; npArtist = artist; lock.unlock()
+    func updateNowPlaying(_ card: MusicCard?) {
+        lock.lock(); musicCard = card; lock.unlock()
     }
 
     func updateCall(callerName: String?) {
@@ -303,14 +308,37 @@ final class DashSession: ObservableObject {
         tasks.append(Task.detached { [weak self] in
             guard let self else { return }
             var prevCaller: String?
+            var shown: MusicCard?
             while !Task.isCancelled, self.state == .streaming {
                 let c = self.currentCaller()
                 if let c { self.withSocket { $0.send(DashCommands.callNotify(c)) } }
                 else if prevCaller != nil { self.withSocket { $0.send(DashCommands.callClear()) } }
                 prevCaller = c
-                if let np = self.currentNowPlaying() {
-                    self.withSocket { $0.send(DashCommands.nowPlaying(title: np.0, album: np.1, artist: np.2)) }
+                let card = self.currentNowPlaying()
+                if let card {
+                    self.withSocket {
+                        $0.send(DashCommands.musicActive(true))
+                        $0.send(DashCommands.nowPlaying(title: card.title, album: card.album, artist: card.artist))
+                        $0.send(DashCommands.musicHasCover(!card.cover.isEmpty))
+                        $0.send(DashCommands.musicPlaying(card.playing))
+                    }
+                    if card.title != shown?.title || card.playing != shown?.playing {
+                        DiagnosticsLog.shared.log("music", "dash card: \(card.title) playing=\(card.playing)")
+                    }
+                    // ponytail: the cover goes once per picture, so a lost UDP slice means no cover
+                    // until the next song; resend every few seconds if that shows up on the bike.
+                    if card.cover != shown?.cover, !card.cover.isEmpty {
+                        for slice in card.cover {
+                            self.withSocket { $0.send(slice) }
+                            try? await self.sleep(10)
+                        }
+                        DiagnosticsLog.shared.log("music", "dash cover sent in \(card.cover.count) slices")
+                    }
+                } else if shown != nil {
+                    self.withSocket { $0.send(DashCommands.musicActive(false)) }
+                    DiagnosticsLog.shared.log("music", "dash card: none")
                 }
+                shown = card
                 try? await self.sleep(Self.routeCardMs)
             }
         })
@@ -336,11 +364,7 @@ final class DashSession: ObservableObject {
         return (navManeuver, navPrimaryDist, navPrimaryUnit, navTotalDist, navTotalUnit)
     }
     private func currentCaller() -> String? { lock.lock(); defer { lock.unlock() }; return caller }
-    private func currentNowPlaying() -> (String, String, String)? {
-        lock.lock(); defer { lock.unlock() }
-        guard let t = npTitle else { return nil }
-        return (t, npAlbum, npArtist)
-    }
+    private func currentNowPlaying() -> MusicCard? { lock.lock(); defer { lock.unlock() }; return musicCard }
 
     private func withSocket(_ body: (DashSocket) -> Void) {
         lock.lock(); let s = socket; lock.unlock()

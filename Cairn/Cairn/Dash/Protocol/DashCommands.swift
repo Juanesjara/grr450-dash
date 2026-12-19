@@ -214,8 +214,10 @@ enum DashCommands {
     // ── Media now-playing (05 0d) + telephony (05 22) ─────────────────────
     private static let mediaFieldMax = 20
 
+    /// The dash reads one Latin-1 byte per character: UTF-8 garbles accented letters.
     private static func mediaField(_ s: String) -> Data {
-        Data((s.count > mediaFieldMax ? String(s.prefix(mediaFieldMax)) : s).utf8)
+        String(s.precomposedStringWithCanonicalMapping.prefix(mediaFieldMax))
+            .data(using: .isoLatin1, allowLossyConversion: true) ?? Data()
     }
 
     static func nowPlaying(title: String, album: String, artist: String) -> Data {
@@ -224,6 +226,31 @@ enum DashCommands {
         out.append(mediaField(album)); out.append(0x00)
         out.append(mediaField(artist))
         return K1GPacket.build(K1GPacket.tlv(0x05, 0x0D, value: out))
+    }
+
+    // Flags around the media card, 0x55 = yes / 0xAA = no. The initial burst says "no music"
+    // (05 17 = AA), so the dash's own music menu stays empty until musicActive(true).
+    // Packet layouts (facts, not code) learned from the REau project.
+    static func musicActive(_ on: Bool) -> Data { musicFlag(0x17, on) }
+    static func musicPlaying(_ on: Bool) -> Data { musicFlag(0x19, on) }
+    static func musicHasCover(_ on: Bool) -> Data { musicFlag(0x58, on) }
+    private static func musicFlag(_ sub: Int, _ on: Bool) -> Data {
+        K1GPacket.build(K1GPacket.tlv(0x05, sub, on ? 0x55 : 0xAA))
+    }
+
+    /// 05 40 — cover for the media card (a 75x75 JPEG), one packet per slice of up to 1000 bytes.
+    /// Slice values: `00 size:2be data`, then `index data`, and the last one is `FF data`
+    /// (with no data when the picture fits in the first slice).
+    static func albumArt(jpeg: Data) -> [Data] {
+        guard !jpeg.isEmpty, jpeg.count <= 0xFFFF else { return [] }
+        let bytes = [UInt8](jpeg)
+        let slices = stride(from: 0, to: bytes.count, by: 1000).map { Array(bytes[$0..<min($0 + 1000, bytes.count)]) }
+        var values: [[UInt8]] = [[0, UInt8(bytes.count >> 8), UInt8(bytes.count & 0xFF)] + slices[0]]
+        for i in 1..<max(slices.count, 2) {
+            let isLast = i >= slices.count - 1
+            values.append([isLast ? 0xFF : UInt8(i)] + (i < slices.count ? slices[i] : []))
+        }
+        return values.map { K1GPacket.build(K1GPacket.tlv(0x05, 0x40, value: Data($0))) }
     }
 
     static func callNotify(_ callerName: String) -> Data {

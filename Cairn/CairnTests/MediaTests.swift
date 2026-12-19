@@ -76,6 +76,24 @@ final class NowPlayingPacketTests: XCTestCase {
         XCTAssertNotNil(pkt.range(of: Data("Song\u{0}Album\u{0}Artist".utf8)))
     }
 
+    func testAccentsGoAsLatin1() {
+        let pkt = DashCommands.nowPlaying(title: "Canción", album: "", artist: "")
+        XCTAssertNotNil(pkt.range(of: Data([0x43, 0x61, 0x6E, 0x63, 0x69, 0xF3, 0x6E, 0x00])))
+    }
+
+    func testAlbumArtSlices() {
+        // Slice value = packet minus the 17-byte header and the 4-byte TLV header.
+        func values(_ size: Int) -> [[UInt8]] {
+            DashCommands.albumArt(jpeg: Data(repeating: 7, count: size)).map { Array($0.dropFirst(21)) }
+        }
+        XCTAssertEqual(values(0), [])
+        XCTAssertEqual(values(300), [[0, 0x01, 0x2C] + [UInt8](repeating: 7, count: 300), [0xFF]])
+        let three = values(2500)
+        XCTAssertEqual(three.map { $0[0] }, [0, 1, 0xFF])
+        XCTAssertEqual(three.map { $0.count }, [1003, 1001, 501])
+        XCTAssertEqual(values(2000).map { $0[0] }, [0, 0xFF])
+    }
+
     func testMediaFieldsTruncatedTo20Chars() {
         let long = String(repeating: "A", count: 30)
         let pkt = DashCommands.nowPlaying(title: long, album: "", artist: "")

@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import CoreLocation
+import UIKit
 
 /// App-level orchestrator shared across screens: owns the dash session, projection
 /// engine, navigation engine, GPS, voice, and call observer, and wires them together.
@@ -40,12 +41,14 @@ final class DashController: ObservableObject {
         session.onButton = { [weak self] in self?.handleButton($0) }
         callObserver.onCall = { [weak self] in self?.session.updateCall(callerName: $0) }
 
-        // System-player track -> dash media card (05 0D, sent by the session heartbeat).
-        nowPlaying.$track.removeDuplicates().sink { [weak self] track in
-            DiagnosticsLog.shared.log("music", "dash card: \(track?.title ?? "none")")
-            self?.session.updateNowPlaying(title: track?.title,
-                                           album: track?.album ?? "",
-                                           artist: track?.artist ?? "")
+        // Song + cover -> the dash's own music menu (sent by the session's 1 Hz loop).
+        let cover = nowPlaying.$artwork.removeDuplicates { $0 === $1 }.map(Self.coverPackets)
+        nowPlaying.$track.combineLatest(nowPlaying.$isPlaying, cover).sink { [weak self] track, playing, cover in
+            let card = track.flatMap { t in
+                t.title.isEmpty ? nil : DashSession.MusicCard(title: t.title, album: t.album, artist: t.artist,
+                                                              playing: playing, cover: cover)
+            }
+            self?.session.updateNowPlaying(card)
         }.store(in: &cancellables)
 
         // Cover + title on the dash music screen.
@@ -87,6 +90,18 @@ final class DashController: ObservableObject {
         }
         nav.onSpeak = { [weak self] in self?.voice.announce($0) }
         nav.onReroute = { [weak self] from in self?.reroute(from: from) }
+    }
+
+    /// The dash's music menu expects a 75x75 JPEG of a few kB.
+    private static func coverPackets(_ image: UIImage?) -> [Data] {
+        guard let image else { return [] }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let rect = CGRect(x: 0, y: 0, width: 75, height: 75)
+        let jpeg = UIGraphicsImageRenderer(bounds: rect, format: format)
+            .jpegData(withCompressionQuality: 0.5) { _ in image.draw(in: rect) }
+        return DashCommands.albumArt(jpeg: jpeg)
     }
 
     // ── Connection ───────────────────────────────────────────────────────────

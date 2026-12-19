@@ -35,8 +35,13 @@ Question: can the dash joystick control music, and can we show what's playing
 
 - Media card: TLV `05 0D`, value = `title NUL album NUL artist`, each field
   truncated to 20 chars (`DashCommands.nowPlaying` in Cairn, already implemented).
-- `DashSession.updateNowPlaying(title:album:artist:)` + 1 Hz heartbeat sends it
-  whenever a title is set; nil title clears it.
+- Flags around the card (0x55 yes / 0xAA no): `05 17` music on, `05 19` playing,
+  `05 58` has cover. The initial burst sends `05 17 = AA`, so without the flag the
+  dash's music menu stays empty. Cover: `05 40`, 75x75 JPEG in 1000-byte slices
+  (`DashCommands.albumArt`). Text is Latin-1. Layouts learned from REau; unverified
+  on our Guerrilla 450.
+- `DashSession.updateNowPlaying(_:)` + the 1 Hz loop send all of it; a nil card
+  sends `05 17 = AA`.
 - Joystick: `09 00 0001 XX` on UDP :2002, echoed back with a `06 80` ack.
   - better-dash (Python, on-bike captures): `0x13`=RIGHT, `0x14`=LEFT,
     `0x15`=DOWN, `0x18`=CLICK.
