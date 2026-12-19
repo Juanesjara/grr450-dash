@@ -11,6 +11,9 @@ final class LocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
     var onUpdate: ((CLLocation) -> Void)?
 
     private let manager = CLLocationManager()
+    /// True between `start()` and `stop()`; used to (re)start updates once
+    /// authorization arrives.
+    private(set) var isRunning = false
 
     override init() {
         super.init()
@@ -19,6 +22,9 @@ final class LocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
         manager.activityType = .automotiveNavigation
         manager.pausesLocationUpdatesAutomatically = false
         manager.distanceFilter = kCLDistanceFilterNone
+        // Blue status-bar pill while running in the background — also tells iOS the
+        // background session is user-visible.
+        manager.showsBackgroundLocationIndicator = true
         authStatus = manager.authorizationStatus
     }
 
@@ -27,11 +33,15 @@ final class LocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
     func start() {
         manager.allowsBackgroundLocationUpdates = true
         manager.startUpdatingLocation()
+        if !isRunning { DiagnosticsLog.shared.log("location", "started (auth=\(manager.authorizationStatus.rawValue))") }
+        isRunning = true
     }
 
     func stop() {
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
+        if isRunning { DiagnosticsLog.shared.log("location", "stopped") }
+        isRunning = false
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -42,5 +52,13 @@ final class LocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authStatus = manager.authorizationStatus
+        DiagnosticsLog.shared.log("location", "authorization=\(manager.authorizationStatus.rawValue)")
+        if isRunning, authStatus == .authorizedAlways || authStatus == .authorizedWhenInUse {
+            manager.startUpdatingLocation()
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        DiagnosticsLog.shared.log("location", "error: \(error.localizedDescription)")
     }
 }

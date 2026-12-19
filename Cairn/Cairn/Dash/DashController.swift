@@ -87,6 +87,8 @@ final class DashController: ObservableObject {
     func disconnect() {
         engine?.stop(); engine = nil
         session.disconnect()
+        // Location was only kept on to stay alive in the background while projecting.
+        if !nav.isNavigating { location.stop() }
     }
 
     func project(_ mode: ProjectionEngine.Mode) {
@@ -94,8 +96,24 @@ final class DashController: ObservableObject {
         e.navRenderer = navRenderer
         e.mode = mode
         e.wallpaper = currentWallpaper
-        if engine == nil { e.start() }
+        if engine == nil {
+            e.start()
+            startBackgroundKeepAlive()
+        }
         engine = e
+    }
+
+    /// Background location keeps the process running (DashSession heartbeats + RTP)
+    /// when the app is backgrounded or the screen locks, even in wallpaper mode.
+    /// `NavEngine.update` is a no-op without a route, so fixes are harmless here.
+    private func startBackgroundKeepAlive() {
+        let start = { [weak self] in
+            guard let self else { return }
+            if self.location.authStatus == .notDetermined { self.location.requestAuthorization() }
+            self.location.start()
+            DiagnosticsLog.shared.log("projection", "background keep-alive (location) on")
+        }
+        if Thread.isMainThread { start() } else { DispatchQueue.main.async(execute: start) }
     }
 
     /// Set by the view layer so projection can pick the active wallpaper.
@@ -117,6 +135,8 @@ final class DashController: ObservableObject {
     func stopNavigation() {
         nav.stop()
         engine?.mode = .wallpaper
+        // Keep location running while projecting (background keep-alive).
+        if engine == nil { location.stop() }
     }
 
     private func reroute(from: CLLocationCoordinate2D) {

@@ -20,6 +20,21 @@ final class DashEncoder {
     private let onEncodedData: (Data, Bool) -> Void
     private let startCode = Data([0, 0, 0, 1])
 
+    /// Guards `session` swaps (prepare/release/reset vs encode).
+    private let sessionLock = NSLock()
+    /// Guards the failure / keyframe flags; touched from the VideoToolbox callback thread.
+    private let stateLock = NSLock()
+    private var _failed = false
+    private var loggedFailure = false
+    private var forceKeyframe = false
+
+    /// True once VideoToolbox reported an error (e.g. -12903 after the app went to the
+    /// background and iOS invalidated the hardware encoder). Cleared by `reset()`.
+    var failed: Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return _failed
+    }
+
     init(onEncodedData: @escaping (Data, Bool) -> Void) {
         self.onEncodedData = onEncodedData
     }
@@ -37,9 +52,12 @@ final class DashEncoder {
             compressionSessionOut: &created)
         guard status == noErr, let session = created else {
             DiagnosticsLog.shared.log("encoder", "VTCompressionSessionCreate failed: \(status)")
+            markFailed("create", status)
             return
         }
+        sessionLock.lock()
         self.session = session
+        sessionLock.unlock()
 
         set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)
         set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Baseline_4_1)
@@ -51,15 +69,48 @@ final class DashEncoder {
     }
 
     func encode(pixelBuffer: CVPixelBuffer, ptsMs: Int64) {
+        sessionLock.lock()
+        let session = self.session
+        sessionLock.unlock()
         guard let session else { return }
+
+        stateLock.lock()
+        let wantKey = forceKeyframe
+        forceKeyframe = false
+        stateLock.unlock()
+        let props: CFDictionary? = wantKey
+            ? [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue] as CFDictionary
+            : nil
+
         let pts = CMTime(value: ptsMs, timescale: 1000)
-        VTCompressionSessionEncodeFrame(
+        let status = VTCompressionSessionEncodeFrame(
             session, imageBuffer: pixelBuffer, presentationTimeStamp: pts,
-            duration: .invalid, frameProperties: nil, infoFlagsOut: nil
+            duration: .invalid, frameProperties: props, infoFlagsOut: nil
         ) { [weak self] status, _, sample in
-            guard let self, status == noErr, let sample, CMSampleBufferDataIsReady(sample) else { return }
+            guard let self else { return }
+            guard status == noErr else {
+                self.markFailed("callback", status)
+                return
+            }
+            guard let sample, CMSampleBufferDataIsReady(sample) else { return }
             self.handle(sample)
         }
+        if status != noErr {
+            markFailed("EncodeFrame", status)
+        }
+    }
+
+    /// Tear down and rebuild the compression session (after the hardware encoder was
+    /// invalidated in the background) and force the next frame to be an IDR so the
+    /// dash can resync immediately.
+    func reset() {
+        release()
+        stateLock.lock()
+        _failed = false
+        loggedFailure = false
+        forceKeyframe = true
+        stateLock.unlock()
+        prepare()
     }
 
     /// Live bitrate switch (200 k moving / 100 k static) — no reconfigure, mirrors `requestBitrate`.
@@ -68,12 +119,30 @@ final class DashEncoder {
     }
 
     func release() {
-        if let session { VTCompressionSessionInvalidate(session) }
+        sessionLock.lock()
+        let old = session
         session = nil
+        sessionLock.unlock()
+        if let old { VTCompressionSessionInvalidate(old) }
     }
 
     // ── internals ──────────────────────────────────────────────────────────
+    /// Flag the session as broken; log only the first error per session.
+    private func markFailed(_ where_: String, _ status: OSStatus) {
+        stateLock.lock()
+        _failed = true
+        let shouldLog = !loggedFailure
+        loggedFailure = true
+        stateLock.unlock()
+        if shouldLog {
+            DiagnosticsLog.shared.log("encoder", "\(where_) failed: OSStatus \(status) — encoder marked failed")
+        }
+    }
+
     private func set(_ key: CFString, _ value: CFTypeRef) {
+        sessionLock.lock()
+        let session = self.session
+        sessionLock.unlock()
         guard let session else { return }
         VTSessionSetProperty(session, key: key, value: value)
     }
