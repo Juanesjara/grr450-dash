@@ -38,13 +38,15 @@ Question: can the dash joystick control music, and can we show what's playing
 - Flags around the card (0x55 yes / 0xAA no): `05 17` music on, `05 19` playing,
   `05 58` has cover. The initial burst sends `05 17 = AA`, so without the flag the
   dash's music menu stays empty. Cover: `05 40`, 75x75 JPEG in 1000-byte slices
-  (`DashCommands.albumArt`). Text is Latin-1. Layouts learned from REau. On our
-  Guerrilla 450 the text shows (2026-12-19); the cover does not yet.
+  (`DashCommands.albumArt`). Text is Latin-1. Layouts learned from REau. Text and
+  cover show on our Guerrilla 450 (2026-12-19).
 - `DashSession.updateNowPlaying(_:)` + the 1 Hz loop send all of it; a nil card
   sends `05 17 = AA`.
 - Joystick: `09 00 0001 XX` on UDP :2002, echoed back with a `06 80` ack.
   - better-dash (Python, on-bike captures): `0x13`=RIGHT, `0x14`=LEFT,
-    `0x15`=DOWN, `0x18`=CLICK.
+    `0x15`=DOWN, `0x18`=CLICK. Sent over the projected video.
+  - Inside the dash's music menu: `0x05` click, `0x06` up, `0x07` down, `0x09` right,
+    `0x0A` left (codes seen on our Guerrilla 450, 2026-12-19; meanings from REau).
   - Cairn/OpenDash (Android port): zoom codes `0x05/0x09` in, `0x06/0x0A` out — **unverified on iOS/bike**.
   - Stock RE app on its own music screen: LEFT/RIGHT = prev/next track,
     UP/DOWN = volume (per owner reviews). Exact UP/DOWN/CLICK codes still need

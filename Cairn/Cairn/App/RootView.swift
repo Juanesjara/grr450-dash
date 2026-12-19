@@ -25,6 +25,9 @@ struct RootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .tint(DesignTokens.Colour.accent)
+        // Always mounted: the joystick changes the volume through it with the sheet closed.
+        .background(HiddenVolumeView().frame(width: 1, height: 1).opacity(0.01)
+            .accessibilityHidden(true))
     }
 }
 

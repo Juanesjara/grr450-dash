@@ -103,7 +103,11 @@ final class MusicNowPlayingController: ObservableObject {
     }
 
     func adjustVolume(by delta: Float) {
-        volume = min(1, max(0, volume + delta))   // didSet -> apple.volume -> MPVolumeView slider
+        let before = AVAudioSession.sharedInstance().outputVolume   // the phone's buttons change it too
+        volume = min(1, max(0, before + delta))   // didSet -> apple.volume -> MPVolumeView slider
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            DiagnosticsLog.shared.log("music", "volume \(before) → \(AVAudioSession.sharedInstance().outputVolume)")
+        }
     }
 
     @discardableResult

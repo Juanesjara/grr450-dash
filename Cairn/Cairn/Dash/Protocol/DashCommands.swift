@@ -85,15 +85,14 @@ enum DashCommands {
         K1GPacket.build(K1GPacket.tlv(0x06, 0x80, Int(code)))
     }
 
-    static let btn05: UInt8 = 0x05
-    static let btn06: UInt8 = 0x06
-    static let btn07: UInt8 = 0x07
-    static let btn09: UInt8 = 0x09
-    static let btn0A: UInt8 = 0x0A
-    static let btn22: UInt8 = 0x22
-
-    // Joystick codes captured on-bike by better-dash (09 00 0001 XX).
-    // UP (volume-up on the dash music screen) not yet captured — see MediaCommandRouter.
+    // Joystick codes (09 00 0001 XX). Inside the dash's own music menu (these five arrived
+    // from our Guerrilla 450; meanings from REau):
+    static let btnMusicClick: UInt8 = 0x05
+    static let btnMusicUp: UInt8 = 0x06
+    static let btnMusicDown: UInt8 = 0x07
+    static let btnMusicRight: UInt8 = 0x09
+    static let btnMusicLeft: UInt8 = 0x0A
+    // Over the projected video (captured by better-dash):
     static let btnRight: UInt8 = 0x13
     static let btnLeft: UInt8 = 0x14
     static let btnDown: UInt8 = 0x15

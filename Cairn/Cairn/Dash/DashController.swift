@@ -192,16 +192,14 @@ final class DashController: ObservableObject {
         }
     }
 
-    // ── Joystick (09 00) → zoom while navigating, music transport otherwise.
-    // Every code is logged so an on-bike capture can complete the button table
-    // (UP/volume code not yet captured — see MediaCommandRouter). ──
+    // ── Joystick (09 00) → left/right zoom the map while navigating, music otherwise. ──
     private func handleButton(_ code: UInt8) {
         DiagnosticsLog.shared.log("button", String(format: "code=0x%02X navigating=%@",
                                                    code, nav.isNavigating ? "yes" : "no"))
         if nav.isNavigating {
             switch code {
-            case DashCommands.btn05, DashCommands.btn09: navRenderer.adjustZoom(0.8)  // zoom in
-            case DashCommands.btn06, DashCommands.btn0A: navRenderer.adjustZoom(1.25) // zoom out
+            case DashCommands.btnLeft: navRenderer.adjustZoom(0.8)    // zoom in
+            case DashCommands.btnRight: navRenderer.adjustZoom(1.25)  // zoom out
             default:
                 if let cmd = MediaCommandRouter.command(forButtonCode: code) {
                     nowPlaying.apply(cmd)

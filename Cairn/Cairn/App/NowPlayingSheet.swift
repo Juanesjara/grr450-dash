@@ -52,8 +52,6 @@ struct NowPlayingSheet: View {
             .padding(DesignTokens.Spacing.screen)
             .frame(maxWidth: .infinity)
             }
-            .background(HiddenVolumeView().frame(width: 1, height: 1).opacity(0.01)
-                .accessibilityHidden(true))
             .navigationTitle("Now Playing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
