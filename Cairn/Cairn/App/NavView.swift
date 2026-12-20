@@ -40,23 +40,6 @@ struct NavView: View {
                 }
             }
 
-            if let item = pendingItem {
-                Section("Route preview") {
-                    Text(item.name ?? "Destination").font(.headline)
-                    if let whereText = item.placemark.title {
-                        Text(whereText).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let m = metersAway(item) {
-                        LabeledContent("Distance (straight-line)", value: dist(m))
-                    }
-                    Button("Start guidance") {
-                        start(item)
-                    }
-                    .font(.headline)
-                    Button("Back", role: .cancel) { pendingItem = nil }
-                }
-            }
-
             Section("Destination") {
                 HStack {
                     TextField("Search a place in Colombia", text: $query)
@@ -104,6 +87,34 @@ struct NavView: View {
                      + "The bike joystick zooms the dash map.")
                     .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
             }
+        }
+        // A sheet, so it is visible from any row and the list keeps its place.
+        .sheet(isPresented: Binding(get: { pendingItem != nil }, set: { if !$0 { pendingItem = nil } })) {
+            if let item = pendingItem { preview(item) }
+        }
+    }
+
+    private func preview(_ item: MKMapItem) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.tight) {
+            PlaceMap(coordinate: item.placemark.coordinate)
+                .accessibilityLabel("Map of \(item.name ?? "destination")")
+            Group {
+                Text(item.name ?? "Destination").font(.headline)
+                if let whereText = item.placemark.title {
+                    Text(whereText).font(.caption).foregroundStyle(.secondary)
+                }
+                if let m = metersAway(item) {
+                    LabeledContent("Distance (straight-line)", value: dist(m))
+                }
+                Button { start(item) } label: {
+                    Text("Start guidance").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                Button { pendingItem = nil } label: {
+                    Text("Back").frame(maxWidth: .infinity, minHeight: 44)
+                }
+            }
+            .padding(.horizontal, DesignTokens.Spacing.screen)
         }
     }
 
@@ -225,5 +236,23 @@ struct NavView: View {
         guard s.count == 4 else { return s.isEmpty ? "—" : s }
         let i = s.index(s.startIndex, offsetBy: 2)
         return "\(s[..<i]):\(s[i...])"
+    }
+}
+
+/// The destination on a map the rider can pan and zoom, with their own position.
+private struct PlaceMap: View {
+    private struct Pin: Identifiable { let id = 0; let coordinate: CLLocationCoordinate2D }
+    private let pin: Pin
+    @State private var region: MKCoordinateRegion
+
+    init(coordinate: CLLocationCoordinate2D) {
+        pin = Pin(coordinate: coordinate)
+        _region = State(initialValue: MKCoordinateRegion(center: coordinate, latitudinalMeters: 1_000, longitudinalMeters: 1_000))
+    }
+
+    var body: some View {
+        Map(coordinateRegion: $region, showsUserLocation: true, annotationItems: [pin]) {
+            MapMarker(coordinate: $0.coordinate)
+        }
     }
 }
