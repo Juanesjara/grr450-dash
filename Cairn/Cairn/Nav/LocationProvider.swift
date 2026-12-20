@@ -30,6 +30,15 @@ final class LocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
 
     func requestAuthorization() { manager.requestAlwaysAuthorization() }
 
+    /// Last fix, or the one iOS remembers when GPS isn't running.
+    var lastKnown: CLLocation? { location ?? manager.location }
+
+    /// One fix for the destination search, without keeping GPS on.
+    func refresh() {
+        guard !isRunning else { return }
+        if manager.authorizationStatus == .notDetermined { requestAuthorization() } else { manager.requestLocation() }
+    }
+
     func start() {
         manager.allowsBackgroundLocationUpdates = true
         manager.startUpdatingLocation()

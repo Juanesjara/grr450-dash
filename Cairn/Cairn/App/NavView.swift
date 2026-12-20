@@ -26,6 +26,7 @@ struct NavView: View {
                 }
             }
             .navigationTitle("Navigate")
+            .onAppear { controller.location.refresh() }
         }
     }
 
@@ -45,11 +46,8 @@ struct NavView: View {
                     if let whereText = item.placemark.title {
                         Text(whereText).font(.caption).foregroundStyle(.secondary)
                     }
-                    if let from = controller.location.location?.coordinate {
-                        let d = CLLocation(latitude: item.placemark.coordinate.latitude,
-                                           longitude: item.placemark.coordinate.longitude)
-                            .distance(from: CLLocation(latitude: from.latitude, longitude: from.longitude))
-                        LabeledContent("Distance (straight-line)", value: dist(Int(d)))
+                    if let m = metersAway(item) {
+                        LabeledContent("Distance (straight-line)", value: dist(m))
                     }
                     Button("Start guidance") {
                         start(item)
@@ -84,6 +82,9 @@ struct NavView: View {
                             Text(item.name ?? "Destination")
                             if let t = item.placemark.title {
                                 Text(t).font(.caption).foregroundStyle(.secondary)
+                            }
+                            if let m = metersAway(item) {
+                                Text("\(dist(m)) away").font(.caption.bold())
                             }
                         }
                     }
@@ -158,29 +159,45 @@ struct NavView: View {
         center: CLLocationCoordinate2D(latitude: 4.6, longitude: -74.3),
         span: MKCoordinateSpan(latitudeDelta: 17.9, longitudeDelta: 15.1))
 
-    /// Near the rider first, then the whole country. Never outside Colombia.
+    /// One search returns few places, so ask around the rider, in the wider area and in the
+    /// whole country, and show them together, nearest first. Never outside Colombia.
     private func search() {
         searching = true
         searchedOnce = true
         searchError = nil
         let text = query
-        // GPS only runs while projecting; otherwise the last position iOS knows is enough.
-        let here = controller.location.location?.coordinate ?? CLLocationManager().location?.coordinate
+        controller.location.refresh()
+        let here = controller.location.lastKnown?.coordinate
         Task { @MainActor in
-            do {
-                var found: [MKMapItem] = []
-                if let here {
-                    found = try await places(text, in: MKCoordinateRegion(
-                        center: here, latitudinalMeters: 50_000, longitudinalMeters: 50_000), strict: false)
+            var regions: [(MKCoordinateRegion, Bool)] = [(Self.colombia, true)]
+            if let here {
+                regions += [5_000, 50_000].map {
+                    (MKCoordinateRegion(center: here, latitudinalMeters: $0, longitudinalMeters: $0), false)
                 }
-                if found.isEmpty { found = try await places(text, in: Self.colombia, strict: true) }
-                results = found
-            } catch {
-                searchError = "Search failed: \(error.localizedDescription)"
-                results = []
             }
+            var found: [MKMapItem] = [], seen = Set<String>(), counts: [Int] = [], failure: Error?
+            for (region, strict) in regions {
+                do {
+                    let items = try await places(text, in: region, strict: strict)
+                    counts.append(items.count)
+                    for item in items {
+                        let c = item.placemark.coordinate
+                        let key = String(format: "%.4f,%.4f ", c.latitude, c.longitude) + (item.name ?? "")
+                        if seen.insert(key).inserted { found.append(item) }
+                    }
+                } catch { failure = error }
+            }
+            DiagnosticsLog.shared.log("search", "located=\(here != nil) perRegion=\(counts) shown=\(found.count)")
+            results = found.sorted { (metersAway($0) ?? 0) < (metersAway($1) ?? 0) }
+            if found.isEmpty, let failure { searchError = "Search failed: \(failure.localizedDescription)" }
             searching = false
         }
+    }
+
+    private func metersAway(_ item: MKMapItem) -> Int? {
+        guard let here = controller.location.lastKnown else { return nil }
+        let c = item.placemark.coordinate
+        return Int(here.distance(from: CLLocation(latitude: c.latitude, longitude: c.longitude)))
     }
 
     private func places(_ text: String, in region: MKCoordinateRegion, strict: Bool) async throws -> [MKMapItem] {
