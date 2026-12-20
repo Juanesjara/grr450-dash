@@ -348,6 +348,8 @@ struct RidesView: View {
 struct SettingsView: View {
     @EnvironmentObject var data: AppData
     @AppStorage("appAppearance") private var appearanceRaw = AppAppearance.system.rawValue
+    @State private var googleKey = ""
+    @State private var hasGoogleKey = GooglePlacesSearch.apiKey != nil
     var body: some View {
         NavigationStack {
             Form {
@@ -369,6 +371,24 @@ struct SettingsView: View {
                     }
                     Text("Get notified 7 days before PUC / insurance expiry (set the dates per vehicle in Garage).")
                         .font(.caption).foregroundStyle(.secondary)
+                }
+                Section("Google search") {
+                    if hasGoogleKey {
+                        Label("Key saved", systemImage: "checkmark.circle.fill")
+                        Button("Remove key", role: .destructive) {
+                            GooglePlacesSearch.setAPIKey(nil); hasGoogleKey = false
+                        }
+                    } else {
+                        SecureField("Places API key", text: $googleKey)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button("Save key") {
+                            GooglePlacesSearch.setAPIKey(googleKey.trimmingCharacters(in: .whitespacesAndNewlines))
+                            googleKey = ""; hasGoogleKey = GooglePlacesSearch.apiKey != nil
+                        }
+                        .disabled(googleKey.isEmpty)
+                    }
+                    Text("Adds Google Maps places to Navigate search. Stored in this iPhone's Keychain only.")
+                        .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
                 }
                 Section("About") {
                     LabeledContent("App", value: "juanesjarar")

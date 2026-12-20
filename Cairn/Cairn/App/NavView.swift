@@ -150,8 +150,8 @@ struct NavView: View {
         center: CLLocationCoordinate2D(latitude: 4.6, longitude: -74.3),
         span: MKCoordinateSpan(latitudeDelta: 17.9, longitudeDelta: 15.1))
 
-    /// One search returns few places, so ask Apple Maps around the rider, in the wider area and
-    /// in the whole country, then OpenStreetMap, and show them together, nearest first.
+    /// One search returns few places, so ask Google (when there's a key), Apple Maps around the
+    /// rider, in the wider area and in the whole country, then OpenStreetMap; nearest first.
     private func search() {
         searching = true
         searchedOnce = true
@@ -169,6 +169,12 @@ struct NavView: View {
                 }
             }
             var counts: [Int] = [], failure: Error?
+            do {
+                let items = try await GooglePlacesSearch.places(text, near: here)
+                guard !Task.isCancelled else { return }
+                counts.append(items.count)
+                merge(items)
+            } catch { failure = error }
             for (region, strict) in regions {
                 do {
                     let items = try await places(text, in: region, strict: strict)
@@ -190,12 +196,13 @@ struct NavView: View {
         }
     }
 
-    /// Adds what isn't listed yet: the same name within 150 m is the same place.
+    /// Adds what isn't listed yet: within 150 m, a name that contains the other is the same place.
     private func merge(_ items: [MKMapItem]) {
         var all = results
         for item in items where !all.contains(where: { old in
             let a = old.placemark.coordinate, b = item.placemark.coordinate
-            return PhotonSearch.fold(old.name ?? "") == PhotonSearch.fold(item.name ?? "")
+            let x = PhotonSearch.fold(old.name ?? ""), y = PhotonSearch.fold(item.name ?? "")
+            return (x.contains(y) || y.contains(x))
                 && CLLocation(latitude: a.latitude, longitude: a.longitude)
                     .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude)) < 150
         }) { all.append(item) }
