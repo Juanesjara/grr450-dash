@@ -56,10 +56,12 @@ enum GooglePlacesSearch {
         return try parse(data)
     }
 
+    /// With regionCode CO, Google leaves the country out of Colombian addresses, so keep
+    /// what falls inside Colombia's bounding box (as the OpenStreetMap search does).
     static func parse(_ data: Data) throws -> [MKMapItem] {
         try JSONDecoder().decode(Response.self, from: data).places.compactMap { p in
             guard let name = p.displayName?.text, let c = p.location,
-                  p.formattedAddress?.hasSuffix("Colombia") ?? false else { return nil }
+                  (-4.3...13.5).contains(c.latitude), (-81.8...(-66.8)).contains(c.longitude) else { return nil }
             let address = CNMutablePostalAddress()
             address.street = p.formattedAddress?.replacingOccurrences(of: ", Colombia", with: "") ?? ""
             address.country = "Colombia"
