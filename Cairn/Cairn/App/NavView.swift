@@ -90,31 +90,10 @@ struct NavView: View {
         }
         // A sheet, so it is visible from any row and the list keeps its place.
         .sheet(isPresented: Binding(get: { pendingItem != nil }, set: { if !$0 { pendingItem = nil } })) {
-            if let item = pendingItem { preview(item) }
-        }
-    }
-
-    private func preview(_ item: MKMapItem) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Spacing.tight) {
-            PlaceMap(coordinate: item.placemark.coordinate)
-                .accessibilityLabel("Map of \(item.name ?? "destination")")
-            Group {
-                Text(item.name ?? "Destination").font(.headline)
-                if let whereText = item.placemark.title {
-                    Text(whereText).font(.caption).foregroundStyle(.secondary)
-                }
-                if let m = metersAway(item) {
-                    LabeledContent("Distance (straight-line)", value: dist(m))
-                }
-                Button { start(item) } label: {
-                    Text("Start guidance").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                Button { pendingItem = nil } label: {
-                    Text("Back").frame(maxWidth: .infinity, minHeight: 44)
-                }
+            if let item = pendingItem {
+                RoutePreview(item: item, location: controller.location,
+                             onStart: { start(item) }, onBack: { pendingItem = nil })
             }
-            .padding(.horizontal, DesignTokens.Spacing.screen)
         }
     }
 
@@ -239,20 +218,85 @@ struct NavView: View {
     }
 }
 
-/// The destination on a map the rider can pan and zoom, with their own position.
-private struct PlaceMap: View {
-    private struct Pin: Identifiable { let id = 0; let coordinate: CLLocationCoordinate2D }
-    private let pin: Pin
-    @State private var region: MKCoordinateRegion
-
-    init(coordinate: CLLocationCoordinate2D) {
-        pin = Pin(coordinate: coordinate)
-        _region = State(initialValue: MKCoordinateRegion(center: coordinate, latitudinalMeters: 1_000, longitudinalMeters: 1_000))
-    }
+/// The place and the road to it: the same router the guidance uses.
+private struct RoutePreview: View {
+    let item: MKMapItem
+    let location: LocationProvider
+    let onStart: () -> Void
+    let onBack: () -> Void
+    @State private var route: NavRoute?
+    @State private var status = "Finding your location…"
 
     var body: some View {
-        Map(coordinateRegion: $region, showsUserLocation: true, annotationItems: [pin]) {
-            MapMarker(coordinate: $0.coordinate)
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.tight) {
+            RouteMap(destination: item.placemark.coordinate, route: route?.coordinates ?? [])
+                .accessibilityLabel("Map of the route to \(item.name ?? "destination")")
+            Group {
+                Text(item.name ?? "Destination").font(.headline)
+                if let whereText = item.placemark.title {
+                    Text(whereText).font(.caption).foregroundStyle(.secondary)
+                }
+                Text(status).font(.subheadline.bold())
+                Button(action: onStart) {
+                    Text("Start guidance").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                Button(action: onBack) {
+                    Text("Back").frame(maxWidth: .infinity, minHeight: 44)
+                }
+            }
+            .padding(.horizontal, DesignTokens.Spacing.screen)
+        }
+        .task { await load() }
+    }
+
+    @MainActor private func load() async {
+        do {
+            while location.lastKnown == nil { try await Task.sleep(nanoseconds: 1_000_000_000) }
+            guard let here = location.lastKnown?.coordinate else { return }
+            status = "Calculating route…"
+            let r = try await OSRMRouter.route(from: here, to: item.placemark.coordinate)
+            route = r
+            let minutes = max(1, Int(r.totalDurationS / 60))
+            let time = minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
+            status = String(format: "%.1f km by road · %@", r.totalDistanceM / 1000, time)
+        } catch {
+            if !Task.isCancelled { status = "Couldn't load the route: \(error.localizedDescription)" }
+        }
+    }
+}
+
+/// MKMapView because SwiftUI's Map can't draw a line before iOS 17.
+private struct RouteMap: UIViewRepresentable {
+    let destination: CLLocationCoordinate2D
+    let route: [CLLocationCoordinate2D]
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView()
+        map.delegate = context.coordinator
+        map.showsUserLocation = true
+        let pin = MKPointAnnotation()
+        pin.coordinate = destination
+        map.addAnnotation(pin)
+        map.setRegion(MKCoordinateRegion(center: destination, latitudinalMeters: 1_000, longitudinalMeters: 1_000), animated: false)
+        return map
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        guard map.overlays.isEmpty, !route.isEmpty else { return }
+        let line = MKPolyline(coordinates: route, count: route.count)
+        map.addOverlay(line)
+        map.setVisibleMapRect(line.boundingMapRect, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 40, right: 40), animated: true)
+    }
+
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            let renderer = MKPolylineRenderer(overlay: overlay)
+            renderer.strokeColor = .systemBlue
+            renderer.lineWidth = 6
+            return renderer
         }
     }
 }

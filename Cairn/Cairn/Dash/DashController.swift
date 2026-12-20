@@ -159,7 +159,7 @@ final class DashController: ObservableObject {
         location.requestAuthorization()
         location.start()
         session.destinationName = name
-        Task { await fetchAndStart(from: location.location?.coordinate, to: dest) }
+        Task { await fetchAndStart(from: location.lastKnown?.coordinate, to: dest) }
     }
 
     func stopNavigation() {
