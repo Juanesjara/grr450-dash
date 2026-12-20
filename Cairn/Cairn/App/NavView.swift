@@ -11,6 +11,7 @@ struct NavView: View {
     @State private var query = ""
     @State private var results: [MKMapItem] = []
     @State private var searching = false
+    @State private var searchTask: Task<Void, Never>?
     @State private var searchedOnce = false
     @State private var searchError: String?
     @State private var pendingItem: MKMapItem?
@@ -149,39 +150,56 @@ struct NavView: View {
         center: CLLocationCoordinate2D(latitude: 4.6, longitude: -74.3),
         span: MKCoordinateSpan(latitudeDelta: 17.9, longitudeDelta: 15.1))
 
-    /// One search returns few places, so ask around the rider, in the wider area and in the
-    /// whole country, and show them together, nearest first. Never outside Colombia.
+    /// One search returns few places, so ask Apple Maps around the rider, in the wider area and
+    /// in the whole country, then OpenStreetMap, and show them together, nearest first.
     private func search() {
         searching = true
         searchedOnce = true
         searchError = nil
+        results = []
         let text = query
         controller.location.refresh()
         let here = controller.location.lastKnown?.coordinate
-        Task { @MainActor in
+        searchTask?.cancel()
+        searchTask = Task { @MainActor in
             var regions: [(MKCoordinateRegion, Bool)] = [(Self.colombia, true)]
             if let here {
                 regions += [5_000, 50_000].map {
                     (MKCoordinateRegion(center: here, latitudinalMeters: $0, longitudinalMeters: $0), false)
                 }
             }
-            var found: [MKMapItem] = [], seen = Set<String>(), counts: [Int] = [], failure: Error?
+            var counts: [Int] = [], failure: Error?
             for (region, strict) in regions {
                 do {
                     let items = try await places(text, in: region, strict: strict)
+                    guard !Task.isCancelled else { return }
                     counts.append(items.count)
-                    for item in items {
-                        let c = item.placemark.coordinate
-                        let key = String(format: "%.4f,%.4f ", c.latitude, c.longitude) + (item.name ?? "")
-                        if seen.insert(key).inserted { found.append(item) }
-                    }
+                    merge(items)
                 } catch { failure = error }
             }
-            DiagnosticsLog.shared.log("search", "located=\(here != nil) perRegion=\(counts) shown=\(found.count)")
-            results = found.sorted { (metersAway($0) ?? 0) < (metersAway($1) ?? 0) }
-            if found.isEmpty, let failure { searchError = "Search failed: \(failure.localizedDescription)" }
+            do {
+                let items = try await PhotonSearch.places(text, near: here)
+                guard !Task.isCancelled else { return }
+                counts.append(items.count)
+                merge(items)
+            } catch { failure = error }
+            guard !Task.isCancelled else { return }
+            DiagnosticsLog.shared.log("search", "located=\(here != nil) perSource=\(counts) shown=\(results.count)")
+            if results.isEmpty, let failure { searchError = "Search failed: \(failure.localizedDescription)" }
             searching = false
         }
+    }
+
+    /// Adds what isn't listed yet: the same name within 150 m is the same place.
+    private func merge(_ items: [MKMapItem]) {
+        var all = results
+        for item in items where !all.contains(where: { old in
+            let a = old.placemark.coordinate, b = item.placemark.coordinate
+            return PhotonSearch.fold(old.name ?? "") == PhotonSearch.fold(item.name ?? "")
+                && CLLocation(latitude: a.latitude, longitude: a.longitude)
+                    .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude)) < 150
+        }) { all.append(item) }
+        results = all.sorted { (metersAway($0) ?? 0) < (metersAway($1) ?? 0) }
     }
 
     private func metersAway(_ item: MKMapItem) -> Int? {
