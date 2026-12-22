@@ -71,6 +71,14 @@ struct NowPlayingSheet: View {
                 if provider.spotify.isConnected {
                     Label("Spotify connected", systemImage: "checkmark.circle.fill")
                         .font(DesignTokens.Typography.status).foregroundStyle(DesignTokens.Colour.success)
+                } else if provider.spotify.hasSession {
+                    // Disconnects are normal (Spotify sleeps after a pause): reuse the saved sign-in.
+                    Button("Reconnect Spotify") { provider.reconnectSpotify() }
+                        .buttonStyle(PrimaryButtonStyle())
+                    Text("Play a song in Spotify: it reconnects by itself within a few seconds.")
+                        .font(DesignTokens.Typography.helper).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("Sign in to Spotify again") { provider.authorizeSpotify() }
+                        .font(DesignTokens.Typography.helper)
                 } else {
                     Button("Connect Spotify") { provider.authorizeSpotify() }
                         .buttonStyle(PrimaryButtonStyle())

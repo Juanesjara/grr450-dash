@@ -83,8 +83,11 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
         connect()
     }
 
+    /// A saved sign-in: reconnecting needs no new permission.
+    var hasSession: Bool { sessionManager?.session != nil }
+
     /// Connects with the session we have, renewing it first if it expired (they last about 1 h).
-    private func resume() {
+    func resume() {
         guard !isConnected else { return }
         if sessionManager?.session?.isExpired == true {
             statusMessage = "Renewing Spotify session…"

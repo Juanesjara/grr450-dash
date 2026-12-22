@@ -73,6 +73,7 @@ final class MusicNowPlayingController: ObservableObject {
     var spotifyStatus: String? { spotify.statusMessage }
     func authorizeSpotify() { spotify.authorize() }
     func connectSpotify() { spotify.connect() }
+    func reconnectSpotify() { spotify.resume() }
     @discardableResult
     func handleOpenURL(_ url: URL) -> Bool { spotify.handleOpenURL(url) }
 
