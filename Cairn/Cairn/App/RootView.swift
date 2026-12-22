@@ -97,19 +97,10 @@ struct DashControlView: View {
                         Label("Joined \(DashWiFiManager.currentSSID() ?? "")", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(DesignTokens.Colour.success)
                     } else {
-                        Button {
-                            wifi.connect(ssidPrefix: "RE_")
-                        } label: {
-                            Label("Join dash Wi-Fi automatically", systemImage: "wifi")
-                        }
-                        .disabled(wifi.status == .requesting)
-                        if let e = wifi.error {
-                            Text("Auto-join failed (\(e)). Join manually: iOS Settings ▸ Wi-Fi ▸ your RE_ network, password 12345678, then return here.")
-                                .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
-                        } else {
-                            Text("…or join manually in iOS Settings ▸ Wi-Fi (RE_ network, password 12345678). It will say “No Internet” — that's normal; cellular keeps running.")
-                                .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
-                        }
+                        // No auto-join button: it needs the Hotspot entitlement of the paid
+                        // Apple Developer Program, and with a free team iOS answers "internal error".
+                        Text("Join in iOS Settings ▸ Wi-Fi: your RE_ network, password 12345678, then come back. It will say “No Internet” — that's normal; cellular keeps running.")
+                            .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
                     }
                 } header: {
                     Text("Step 1 · Dash Wi-Fi")
