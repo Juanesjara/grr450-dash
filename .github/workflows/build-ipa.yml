@@ -1,13 +1,17 @@
 name: Build unsigned IPA
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner (e.g. macos-15-intel when macOS arm64 runners are out of capacity)"
+        default: macos-latest
   push:
     branches: [main]
 permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 45
     defaults:
       run:
