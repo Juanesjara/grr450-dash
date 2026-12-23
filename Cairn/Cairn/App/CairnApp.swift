@@ -18,6 +18,7 @@ struct CairnApp: App {
                     controller.nowPlaying.handleOpenURL(url)
                 }
                 .preferredColorScheme(AppAppearance(rawValue: appearanceRaw)?.colorScheme)
+                .onAppear { controller.data = appData }
         }
     }
 }

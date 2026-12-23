@@ -1,4 +1,6 @@
 import Foundation
+import Security
+import UIKit
 
 // ── Standalone-feature models (OpenDash parity, no bike dependency) ──────────
 struct Vehicle: Codable, Identifiable {
@@ -59,8 +61,9 @@ struct Expense: Codable, Identifiable {
     var note: String = ""
 }
 
-/// Local-first store (JSON in Documents) — the GRDB/Firebase layer from the plan
-/// replaces this later; for now it gives the standalone features real persistence.
+/// Local-first store: JSON in Documents, shared in the Files app (and over USB) so it can be
+/// read or filled from outside; reloaded each time the app comes back. Reinstalling on top
+/// keeps Documents; a copy in the Keychain also survives deleting the app.
 final class AppData: ObservableObject {
     @Published var vehicles: [Vehicle] { didSet { save() } }
     @Published var maintenance: [MaintenanceLog] { didSet { save() } }
@@ -90,6 +93,28 @@ final class AppData: ObservableObject {
         expenses = c.expenses
         if vehicles.isEmpty {
             vehicles = [Vehicle(name: "Himalayan 450"), Vehicle(name: "Guerrilla 450")]
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
+                                               object: nil, queue: .main) { [weak self] _ in self?.reload() }
+    }
+
+    /// Picks up edits made to the file while the app was away.
+    private func reload() {
+        guard let data = try? Data(contentsOf: Self.url),
+              let c = try? JSONDecoder().decode(Container.self, from: data) else { return }
+        vehicles = c.vehicles; maintenance = c.maintenance; fuel = c.fuel; rides = c.rides; expenses = c.expenses
+    }
+
+    /// GPS distance while riding. A ride last updated under 10 min ago continues
+    /// (the dash Wi-Fi drops now and then); otherwise a new one starts.
+    func logRide(addingKm km: Double, at now: Date = Date()) { Self.logRide(&rides, addingKm: km, at: now) }
+
+    static func logRide(_ rides: inout [Ride], addingKm km: Double, at now: Date) {
+        if let i = rides.indices.last, now.timeIntervalSince(rides[i].date) / 60 - rides[i].durationMin < 10 {
+            rides[i].distanceKm += km
+            rides[i].durationMin = now.timeIntervalSince(rides[i].date) / 60
+        } else {
+            rides.append(Ride(date: now, distanceKm: km, durationMin: 0))
         }
     }
 
@@ -133,12 +158,36 @@ final class AppData: ObservableObject {
 
     private func save() {
         let c = Container(vehicles: vehicles, maintenance: maintenance, fuel: fuel, rides: rides, expenses: expenses)
-        if let data = try? JSONEncoder().encode(c) { try? data.write(to: Self.url) }
+        guard let data = try? JSONEncoder().encode(c) else { return }
+        try? data.write(to: Self.url, options: .atomic)
+        Self.backUp(data)
     }
 
     private static func loadContainer() -> Container {
-        guard let data = try? Data(contentsOf: url),
-              let c = try? JSONDecoder().decode(Container.self, from: data) else { return Container() }
-        return c
+        for data in [try? Data(contentsOf: url), backup()].compactMap({ $0 }) {
+            if let c = try? JSONDecoder().decode(Container.self, from: data) { return c }
+        }
+        return Container()
+    }
+
+    // ── Keychain copy (kept when the app is deleted) ─────────────────────────
+    private static let keychainItem: [CFString: Any] = [kSecClass: kSecClassGenericPassword,
+                                                        kSecAttrService: "app-data"]
+
+    private static func backUp(_ data: Data) {
+        let update: [CFString: Any] = [kSecValueData: data]
+        if SecItemUpdate(keychainItem as CFDictionary, update as CFDictionary) == errSecItemNotFound {
+            var item = keychainItem
+            item[kSecValueData] = data
+            item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly   // rides save with the phone locked
+            SecItemAdd(item as CFDictionary, nil)
+        }
+    }
+
+    private static func backup() -> Data? {
+        var query = keychainItem
+        query[kSecReturnData] = true
+        var result: CFTypeRef?
+        return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess ? result as? Data : nil
     }
 }

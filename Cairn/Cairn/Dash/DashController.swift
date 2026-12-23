@@ -16,6 +16,10 @@ final class DashController: ObservableObject {
     private let navRenderer = NavRenderer()
     private let basemap = BasemapProvider()
     private var engine: ProjectionEngine?
+    /// Where rides are saved (set by the app at launch).
+    weak var data: AppData?
+    private var rideFix: CLLocation?
+    private var rideKm = 0.0
 
     /// Connection errors only (shown on the Dash tab). Navigation/GPS errors
     /// go to `navError` so they surface on the Navigate tab instead (audit P0-2).
@@ -75,6 +79,7 @@ final class DashController: ObservableObject {
         // GPS → nav engine → dash nav-info + renderer.
         location.onUpdate = { [weak self] loc in
             guard let self else { return }
+            self.trackRide(loc)
             self.nav.update(location: loc)
             self.navRenderer.update(
                 coords: self.nav.routeCoordinates,
@@ -93,6 +98,20 @@ final class DashController: ObservableObject {
         }
         nav.onSpeak = { [weak self] in self?.voice.announce($0) }
         nav.onReroute = { [weak self] from in self?.reroute(from: from) }
+    }
+
+    /// Rides log themselves: GPS distance while the dash is connected, saved every 100 m.
+    /// Fixes under 5 km/h don't count, so GPS drift while parked adds nothing.
+    private func trackRide(_ loc: CLLocation) {
+        guard [.ready, .streaming].contains(session.state),
+              loc.horizontalAccuracy >= 0, loc.horizontalAccuracy <= 30 else { return }
+        defer { rideFix = loc }
+        guard let prev = rideFix, loc.timestamp.timeIntervalSince(prev.timestamp) < 30, loc.speed >= 1.4 else { return }
+        rideKm += loc.distance(from: prev) / 1000
+        if rideKm >= 0.1 {
+            data?.logRide(addingKm: rideKm)
+            rideKm = 0
+        }
     }
 
     /// The dash's music menu only shows a 75x75 JPEG: bigger ones make the cover disappear

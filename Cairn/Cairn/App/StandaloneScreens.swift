@@ -327,7 +327,7 @@ struct RidesView: View {
         NavigationStack {
             List {
                 if data.rides.isEmpty {
-                    Label("No rides recorded yet — rides are saved automatically while navigation is running.",
+                    Label("No rides recorded yet — rides save themselves while the phone is connected to the dash.",
                           systemImage: "map")
                         .foregroundStyle(.secondary)
                 }

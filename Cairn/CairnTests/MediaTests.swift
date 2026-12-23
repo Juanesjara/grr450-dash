@@ -26,6 +26,20 @@ final class MediaCommandRouterTests: XCTestCase {
     }
 }
 
+final class RideLogTests: XCTestCase {
+    func testRideContinuesAfterShortDropAndSplitsAfterLongStop() {
+        let t0 = Date()
+        var rides: [Ride] = []
+        AppData.logRide(&rides, addingKm: 0.1, at: t0)
+        AppData.logRide(&rides, addingKm: 0.2, at: t0 + 300)           // 5 min later: same ride
+        XCTAssertEqual(rides.count, 1)
+        XCTAssertEqual(rides[0].distanceKm, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(rides[0].durationMin, 5, accuracy: 1e-9)
+        AppData.logRide(&rides, addingKm: 0.1, at: t0 + 300 + 11 * 60) // 11 min stopped: new ride
+        XCTAssertEqual(rides.count, 2)
+    }
+}
+
 final class LyricsTests: XCTestCase {
     func testParsesTimedLinesAndFindsTheCurrentOne() {
         let lyrics = Lyrics.parse("[ar:Someone]\n[00:05.50] first\n[00:10.00][01:00.00] chorus\n[00:20.00]\n")
