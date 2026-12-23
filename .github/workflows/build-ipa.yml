@@ -43,6 +43,7 @@ jobs:
         run: |
           rm -rf Payload && mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Cairn.app Payload/
+          chmod -R u+w Payload  # SpotifyiOS 5.x ships read-only; iloader must rewrite it to sign
           zip -qry Cairn-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
