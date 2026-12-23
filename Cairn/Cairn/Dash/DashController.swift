@@ -55,6 +55,9 @@ final class DashController: ObservableObject {
         nowPlaying.$track.combineLatest(nowPlaying.$artwork).sink { [weak self] track, artwork in
             self?.engine?.setNowPlaying(track, artwork: artwork)
         }.store(in: &cancellables)
+        nowPlaying.$lyrics.combineLatest(nowPlaying.$clock).sink { [weak self] lyrics, clock in
+            self?.engine?.setLyrics(lyrics, clock: clock)
+        }.store(in: &cancellables)
 
         // Auto-start projection the moment auth succeeds (avoids the dash decoder watchdog).
         // receive(on:) because $state fires before the value is set, and startStreaming()
@@ -125,6 +128,7 @@ final class DashController: ObservableObject {
         e.mode = mode
         e.wallpaper = currentWallpaper
         e.setNowPlaying(nowPlaying.track, artwork: nowPlaying.artwork)
+        e.setLyrics(nowPlaying.lyrics, clock: nowPlaying.clock)
         if engine == nil {
             e.start()
             startBackgroundKeepAlive()

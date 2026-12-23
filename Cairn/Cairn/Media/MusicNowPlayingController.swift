@@ -24,6 +24,10 @@ final class MusicNowPlayingController: ObservableObject {
     @Published private(set) var elapsed: TimeInterval = 0
     @Published private(set) var artwork: UIImage?
     @Published private(set) var source: MusicSource = .none
+    @Published private(set) var clock = PlaybackClock()
+    /// Synced lyrics of the current song; nil while looking or when LRCLIB has none.
+    @Published private(set) var lyrics: Lyrics?
+    private var lyricsSong: String?
     @Published var volume: Float = AVAudioSession.sharedInstance().outputVolume {
         didSet { apple.volume = volume }
     }
@@ -60,6 +64,26 @@ final class MusicNowPlayingController: ObservableObject {
             track = nil; isPlaying = false; elapsed = 0; artwork = nil
         }
         if abs(volume - apple.volume) > 0.001 { volume = apple.volume }
+        if elapsed != clock.elapsed || isPlaying != clock.playing {
+            clock = PlaybackClock(elapsed: elapsed, at: Date(), playing: isPlaying)
+        }
+        loadLyrics()
+    }
+
+    private func loadLyrics() {
+        let song = track.map { "\($0.title)|\($0.artist)" }
+        guard song != lyricsSong else { return }
+        lyricsSong = song
+        lyrics = nil
+        guard let t = track, !t.title.isEmpty else { return }
+        Task { [weak self] in
+            let found = await Lyrics.fetch(title: t.title, artist: t.artist, album: t.album, duration: t.duration)
+            await MainActor.run {
+                guard let self, self.lyricsSong == song else { return }   // song already changed
+                self.lyrics = found
+                DiagnosticsLog.shared.log("music", "lyrics: " + (found.map { "\($0.lines.count) lines" } ?? "not found"))
+            }
+        }
     }
 
     func refresh() {

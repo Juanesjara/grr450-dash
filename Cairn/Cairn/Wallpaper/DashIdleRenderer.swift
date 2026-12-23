@@ -22,19 +22,37 @@ final class DashIdleRenderer {
     private var lastVideoDecode: Double = 0
 
     // Music screen: set from the main thread, drawn from the projection loop.
-    private struct NowPlaying { let title: String, artist: String, artwork: UIImage?, backdrop: UIImage? }
+    private struct NowPlaying { let title: String, artist: String, artwork: UIImage?, backdrop: UIImage?, blur: UIImage? }
     private let npLock = NSLock()
     private var nowPlaying: NowPlaying?
     private var npRevision = 0
+    private var lyrics: Lyrics?
+    private var clock = PlaybackClock()
 
-    /// Bumped when the song (or the presence of its cover) changes.
-    var nowPlayingRevision: Int { npLock.lock(); defer { npLock.unlock() }; return npRevision }
+    /// Phone setting: the music screen shows the lyrics instead of the cover (when the song has them).
+    static let lyricsKey = "dashMusicLyrics"
+    private static var showsLyrics: Bool { UserDefaults.standard.bool(forKey: lyricsKey) }
+
+    /// Changes when the picture does: song, presence of its cover, or the lyric line.
+    var nowPlayingRevision: Int {
+        npLock.lock(); defer { npLock.unlock() }
+        guard Self.showsLyrics, let lyrics else { return npRevision }
+        return npRevision &* 10_000 &+ (lyrics.index(at: clock.position()) ?? -1) &+ 2
+    }
+
+    func setLyrics(_ lyrics: Lyrics?, clock: PlaybackClock) {
+        npLock.lock(); defer { npLock.unlock() }
+        self.lyrics = lyrics
+        self.clock = clock
+    }
 
     func setNowPlaying(title: String?, artist: String, artwork: UIImage?) {
         npLock.lock(); defer { npLock.unlock() }
         // Composed once per cover, not on every frame.
-        let backdrop = artwork === nowPlaying?.artwork ? nowPlaying?.backdrop : artwork.map(Self.makeBackdrop)
-        let new = title.map { NowPlaying(title: $0, artist: artist, artwork: artwork, backdrop: backdrop) }
+        let same = artwork === nowPlaying?.artwork
+        let backdrop = same ? nowPlaying?.backdrop : artwork.map(Self.makeBackdrop)
+        let blur = same ? nowPlaying?.blur : artwork.map(Self.makeBlur)
+        let new = title.map { NowPlaying(title: $0, artist: artist, artwork: artwork, backdrop: backdrop, blur: blur) }
         if new?.title != nowPlaying?.title || new?.artist != nowPlaying?.artist
             || (new?.artwork == nil) != (nowPlaying?.artwork == nil) { npRevision += 1 }
         nowPlaying = new
@@ -60,12 +78,61 @@ final class DashIdleRenderer {
         UIColor.black.setFill()
         UIRectFill(CGRect(origin: .zero, size: DashFrame.size))
         npLock.lock()
-        let np = nowPlaying ?? NowPlaying(title: "No music playing", artist: "", artwork: nil, backdrop: nil)
+        let np = nowPlaying ?? NowPlaying(title: "No music playing", artist: "", artwork: nil, backdrop: nil, blur: nil)
+        let lyrics = Self.showsLyrics ? self.lyrics : nil
+        let position = clock.position()
         npLock.unlock()
-        np.backdrop?.draw(at: .zero)
-        let textY = np.backdrop == nil ? 115 : DashFrame.size.height - Self.stripHeight + 5
+        let stripY = DashFrame.size.height - Self.stripHeight
+        if let lyrics {
+            np.blur?.draw(at: .zero)
+            UIColor.black.setFill()
+            UIRectFill(CGRect(x: 0, y: stripY, width: DashFrame.size.width, height: Self.stripHeight))
+            let i = lyrics.index(at: position)
+            func line(_ k: Int) -> String { lyrics.lines.indices.contains(k) ? lyrics.lines[k].text : "" }
+            drawCentered(i.map { line($0 - 1) } ?? "", y: 16, size: 17, color: UIColor(white: 1, alpha: 0.5))
+            drawBlock(i.map(line).flatMap { $0.isEmpty ? nil : $0 } ?? "♪", centerY: 121)
+            drawCentered(line((i ?? -1) + 1), y: 198, size: 17, color: UIColor(white: 1, alpha: 0.5))
+        } else {
+            np.backdrop?.draw(at: .zero)
+        }
+        let textY = np.backdrop == nil && lyrics == nil ? 115 : stripY + 5
         drawCentered(np.title, y: textY, size: 24, color: .white)
         drawCentered(np.artist, y: textY + 29, size: 16, color: .lightGray)
+    }
+
+    /// The line being sung: big, up to three lines, centered on `centerY`.
+    private func drawBlock(_ text: String, centerY: CGFloat) {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        style.lineBreakMode = .byWordWrapping
+        let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 28, weight: .bold),
+                                                    .foregroundColor: UIColor.white, .paragraphStyle: style]
+        let width = DashFrame.size.width - 60
+        let fit = (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                                  options: .usesLineFragmentOrigin, attributes: attrs, context: nil)
+        let height = min(ceil(fit.height), 105)
+        (text as NSString).draw(with: CGRect(x: 30, y: centerY - height / 2, width: width, height: height),
+                                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                attributes: attrs, context: nil)
+    }
+
+    /// Lyrics background: the cover blurred over the whole screen, darkened so the words read.
+    private static func makeBlur(_ cover: UIImage) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let tinySize = CGSize(width: 12, height: 12)
+        let tiny = UIGraphicsImageRenderer(size: tinySize, format: format).image { _ in
+            cover.draw(in: CGRect(origin: .zero, size: tinySize))
+        }
+        let size = DashFrame.size
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            ctx.cgContext.interpolationQuality = .high
+            tiny.draw(in: CGRect(x: -20, y: (size.height - size.width) / 2 - 20,
+                                 width: size.width + 40, height: size.width + 40))
+            UIColor(white: 0, alpha: 0.6).setFill()
+            ctx.fill(CGRect(origin: .zero, size: size), blendMode: .normal)
+        }
     }
 
     private static func makeBackdrop(_ cover: UIImage) -> UIImage {

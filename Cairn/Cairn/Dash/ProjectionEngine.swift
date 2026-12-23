@@ -120,6 +120,8 @@ final class ProjectionEngine {
         idle.setNowPlaying(title: track?.title, artist: track?.artist ?? "", artwork: artwork)
     }
 
+    func setLyrics(_ lyrics: Lyrics?, clock: PlaybackClock) { idle.setLyrics(lyrics, clock: clock) }
+
     func start() {
         observeLifecycle()
         encoder.prepare()

@@ -26,6 +26,24 @@ final class MediaCommandRouterTests: XCTestCase {
     }
 }
 
+final class LyricsTests: XCTestCase {
+    func testParsesTimedLinesAndFindsTheCurrentOne() {
+        let lyrics = Lyrics.parse("[ar:Someone]\n[00:05.50] first\n[00:10.00][01:00.00] chorus\n[00:20.00]\n")
+        XCTAssertEqual(lyrics?.lines.map(\.text), ["first", "chorus", "", "chorus"])
+        XCTAssertNil(lyrics?.index(at: 2))
+        XCTAssertEqual(lyrics?.index(at: 5.5), 0)
+        XCTAssertEqual(lyrics?.index(at: 15), 1)
+        XCTAssertEqual(lyrics?.index(at: 90), 3)
+        XCTAssertNil(Lyrics.parse("no timestamps here"))
+    }
+
+    func testClockCountsOnOnlyWhilePlaying() {
+        let start = Date()
+        XCTAssertEqual(PlaybackClock(elapsed: 10, at: start, playing: true).position(start + 3), 13)
+        XCTAssertEqual(PlaybackClock(elapsed: 10, at: start, playing: false).position(start + 3), 10)
+    }
+}
+
 final class MusicSourcePreferenceTests: XCTestCase {
     private let apple = NowPlayingTrack(title: "A", album: "", artist: "", duration: 1)
     private let spotify = NowPlayingTrack(title: "S", album: "", artist: "", duration: 1)

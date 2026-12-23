@@ -17,6 +17,7 @@ struct HiddenVolumeView: UIViewRepresentable {
 struct NowPlayingSheet: View {
     @ObservedObject var provider: MusicNowPlayingController
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(DashIdleRenderer.lyricsKey) private var dashLyrics = false
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -47,6 +48,7 @@ struct NowPlayingSheet: View {
                         .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
+                dashScreen
                 spotifySection
             }
             .padding(DesignTokens.Spacing.screen)
@@ -61,6 +63,21 @@ struct NowPlayingSheet: View {
             }
             .onReceive(timer) { _ in provider.refresh() }
             .onAppear { provider.refresh() }
+        }
+    }
+
+    /// What the dash music screen shows; can be changed while riding.
+    private var dashScreen: some View {
+        VStack(spacing: DesignTokens.Spacing.tight) {
+            Picker("Dash music screen", selection: $dashLyrics) {
+                Text("Cover").tag(false)
+                Text("Lyrics").tag(true)
+            }
+            .pickerStyle(.segmented)
+            if dashLyrics, provider.track != nil, provider.lyrics == nil {
+                Text("No synced lyrics for this song (yet): the dash shows the cover.")
+                    .font(DesignTokens.Typography.helper).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
         }
     }
 
