@@ -16,8 +16,8 @@ final class ReminderService {
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
         for v in vehicles {
-            schedule(vehicle: v.name, kind: "PUC", expiry: v.pucExpiry)
-            schedule(vehicle: v.name, kind: "Insurance", expiry: v.insuranceExpiry)
+            schedule(vehicle: v.name, kind: "Tecnomecánica", expiry: v.pucExpiry)
+            schedule(vehicle: v.name, kind: "SOAT", expiry: v.insuranceExpiry)
         }
     }
 

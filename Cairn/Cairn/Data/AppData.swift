@@ -103,6 +103,7 @@ final class AppData: ObservableObject {
         guard let data = try? Data(contentsOf: Self.url),
               let c = try? JSONDecoder().decode(Container.self, from: data) else { return }
         vehicles = c.vehicles; maintenance = c.maintenance; fuel = c.fuel; rides = c.rides; expenses = c.expenses
+        ReminderService.shared.reschedule(vehicles: vehicles)   // dates edited outside the app
     }
 
     /// GPS distance while riding. A ride last updated under 10 min ago continues

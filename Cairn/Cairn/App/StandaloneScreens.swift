@@ -23,8 +23,8 @@ struct GarageView: View {
                                     Image(systemName: "chevron.right")
                                         .font(.caption).foregroundStyle(.tertiary)
                                 }
-                                ComplianceLabel(kind: "PUC", date: v.pucExpiry)
-                                ComplianceLabel(kind: "Insurance", date: v.insuranceExpiry)
+                                ComplianceLabel(kind: "Tecnomecánica", date: v.pucExpiry)
+                                ComplianceLabel(kind: "SOAT", date: v.insuranceExpiry)
                             }
                         }
                     }
@@ -124,17 +124,21 @@ struct VehicleEditSheet: View {
             Form {
                 TextField("Name", text: $vehicle.name)
                 TextField("Odometer (km)", text: $odo).keyboardType(.numberPad)
-                Toggle("Track PUC expiry", isOn: $hasPUC)
+                Toggle("Track Tecnomecánica", isOn: $hasPUC)
                 if hasPUC {
-                    DatePicker("PUC expires", selection: Binding(
+                    DatePicker("Tecnomecánica expires", selection: Binding(
                         get: { vehicle.pucExpiry ?? Date() },
                         set: { vehicle.pucExpiry = $0 }), displayedComponents: .date)
+                    Text("First one 2 years after the bike's registration, then every year.")
+                        .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
                 }
-                Toggle("Track insurance expiry", isOn: $hasIns)
+                Toggle("Track SOAT", isOn: $hasIns)
                 if hasIns {
-                    DatePicker("Insurance expires", selection: Binding(
+                    DatePicker("SOAT expires", selection: Binding(
                         get: { vehicle.insuranceExpiry ?? Date() },
                         set: { vehicle.insuranceExpiry = $0 }), displayedComponents: .date)
+                    Text("Renews every year; the date is on your SOAT.")
+                        .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle(vehicle.name)
@@ -373,7 +377,7 @@ struct SettingsView: View {
                         ReminderService.shared.requestAuthorization()
                         ReminderService.shared.reschedule(vehicles: data.vehicles)
                     }
-                    Text("Get notified 7 days before PUC / insurance expiry (set the dates per vehicle in Garage).")
+                    Text("Get notified 7 days before the SOAT or Tecnomecánica expires (set the dates per vehicle in Garage).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Google search") {
