@@ -75,7 +75,7 @@ struct NowPlayingSheet: View {
                     // Disconnects are normal (Spotify sleeps after a pause): reuse the saved sign-in.
                     Button("Reconnect Spotify") { provider.reconnectSpotify() }
                         .buttonStyle(PrimaryButtonStyle())
-                    Text("Play a song in Spotify: it reconnects by itself within a few seconds.")
+                    Text("Opens Spotify for a second and comes back.")
                         .font(DesignTokens.Typography.helper).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button("Sign in to Spotify again") { provider.authorizeSpotify() }
                         .font(DesignTokens.Typography.helper)

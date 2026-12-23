@@ -106,8 +106,29 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
         sessionManager?.initiateSession(with: .appRemoteControl, options: .default)
     }
 
+    /// Spotify only accepts App Remote connections after an app wakes it through an app
+    /// switch; after it restarts, connecting gets "Connection refused" even while it plays.
+    /// This opens Spotify for a moment (no permission screen once authorized) and comes back.
+    func wake() {
+        guard isConfigured else { return }
+        statusMessage = "Opening Spotify…"
+        appRemote?.authorizeAndPlayURI("")
+    }
+
     @discardableResult
     func handleOpenURL(_ url: URL) -> Bool {
+        // Back from wake(): a short-lived token for App Remote.
+        if let params = appRemote?.authorizationParameters(from: url) {
+            if let token = params[SPTAppRemoteAccessTokenKey] {
+                appRemote?.connectionParameters.accessToken = token
+                connect()
+                return true
+            }
+            if let error = params[SPTAppRemoteErrorDescriptionKey] {
+                statusMessage = "Spotify: \(error)"
+                return true
+            }
+        }
         guard let sessionManager else { return false }
         return sessionManager.application(UIApplication.shared, open: url, options: [:])
     }
