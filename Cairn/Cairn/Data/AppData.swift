@@ -107,7 +107,13 @@ final class AppData: ObservableObject {
 
     /// GPS distance while riding. A ride last updated under 10 min ago continues
     /// (the dash Wi-Fi drops now and then); otherwise a new one starts.
-    func logRide(addingKm km: Double, at now: Date = Date()) { Self.logRide(&rides, addingKm: km, at: now) }
+    func logRide(addingKm km: Double, at now: Date = Date()) {
+        Self.logRide(&rides, addingKm: km, at: now)
+        // The bike being ridden: the one with the most km (the others stay as they are).
+        if let i = vehicles.indices.max(by: { vehicles[$0].odometerKm < vehicles[$1].odometerKm }) {
+            vehicles[i].odometerKm += km
+        }
+    }
 
     static func logRide(_ rides: inout [Ride], addingKm km: Double, at now: Date) {
         if let i = rides.indices.last, now.timeIntervalSince(rides[i].date) / 60 - rides[i].durationMin < 10 {

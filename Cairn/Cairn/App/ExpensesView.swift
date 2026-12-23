@@ -80,7 +80,7 @@ struct ExpensesView: View {
         }
     }
 
-    private func money(_ v: Double) -> String { v.formatted(.currency(code: "INR")) }
+    private func money(_ v: Double) -> String { v.formatted(.currency(code: "COP")) }
 }
 
 struct AddExpenseSheet: View {

@@ -14,6 +14,14 @@ struct CairnApp: App {
                 .environmentObject(wallpaperStore)
                 .environmentObject(controller)
                 .onOpenURL { url in
+                    // guerrilladash://connect: an iOS Shortcuts automation opens this on joining the dash Wi-Fi.
+                    if url.host == "connect" {
+                        if let ssid = UserDefaults.standard.string(forKey: "dashSSID"), ssid.count > 3,
+                           [.idle, .error].contains(controller.connState) {
+                            controller.connect(ssid: ssid)
+                        }
+                        return
+                    }
                     // Spotify authorization callback (guerrilladash://callback)
                     controller.nowPlaying.handleOpenURL(url)
                 }

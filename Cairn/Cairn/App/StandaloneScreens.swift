@@ -234,12 +234,16 @@ struct FuelView: View {
                     ForEach(data.fuel.sorted { $0.date > $1.date }) { f in
                         HStack {
                             VStack(alignment: .leading) {
-                                Text(String(format: "%.2f L", f.liters))
+                                // Km ridden on the tank this fill-up ended; liters only when known.
+                                let previous = data.fuel.filter { $0.odometerKm < f.odometerKm }.map(\.odometerKm).max()
+                                Text([previous.map { "+\(Int(f.odometerKm - $0)) km" } ?? "First fill-up",
+                                      f.liters > 0 ? String(format: "%.2f L", f.liters) : nil]
+                                    .compactMap { $0 }.joined(separator: " · "))
                                 Text("\(Int(f.odometerKm)) km · \(f.date.formatted(date: .abbreviated, time: .omitted))")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text(f.cost.formatted(.currency(code: "INR"))).foregroundStyle(.secondary)
+                            Text(f.cost.formatted(.currency(code: "COP"))).foregroundStyle(.secondary)
                         }
                     }
                     .onDelete { idx in
