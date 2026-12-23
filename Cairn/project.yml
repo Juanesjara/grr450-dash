@@ -12,7 +12,8 @@ packages:
     from: "6.0.0"
   SpotifyiOS:
     url: https://github.com/spotify/ios-sdk.git
-    from: "1.2.0"
+    # 2.0+: earlier versions open Spotify with the deprecated openURL:, which iOS 27 refuses.
+    from: "5.0.1"
 
 settings:
   base:

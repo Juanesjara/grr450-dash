@@ -103,7 +103,7 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
     func authorize() {
         guard isConfigured else { statusMessage = "Spotify not configured"; return }
         statusMessage = "Authorizing with Spotify…"
-        sessionManager?.initiateSession(with: .appRemoteControl, options: .default)
+        sessionManager?.initiateSession(with: .appRemoteControl, options: .default, campaign: nil)
     }
 
     /// Spotify only accepts App Remote connections after an app wakes it through an app
@@ -112,7 +112,9 @@ final class SpotifyNowPlayingProvider: NSObject, ObservableObject, SPTAppRemoteD
     func wake() {
         guard isConfigured else { return }
         statusMessage = "Opening Spotify…"
-        appRemote?.authorizeAndPlayURI("")
+        appRemote?.authorizeAndPlayURI("") { [weak self] opened in
+            if !opened { DispatchQueue.main.async { self?.statusMessage = "Couldn't open Spotify" } }
+        }
     }
 
     @discardableResult
