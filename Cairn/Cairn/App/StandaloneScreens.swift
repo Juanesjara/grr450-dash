@@ -29,6 +29,39 @@ struct GarageView: View {
                         }
                     }
                 }
+                if !data.plan.isEmpty {
+                    Section("Maintenance plan") {
+                        ForEach(data.plan.sorted { $0.km < $1.km }) { s in
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text(s.name)
+                                    Spacer()
+                                    Text("≈ " + s.cost.formatted(.currency(code: "COP").precision(.fractionLength(0))))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text(s.items.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                                if let done = s.done {
+                                    Label("Done \(done.formatted(date: .abbreviated, time: .omitted))", systemImage: "checkmark.circle.fill")
+                                        .font(DesignTokens.Typography.status).foregroundStyle(DesignTokens.Colour.success)
+                                } else if s.id == data.nextService?.id {
+                                    let left = s.km - activeOdometer
+                                    Label(left > 0 ? "Next · \(Int(left)) km left" : "Due now (\(Int(-left)) km past)",
+                                          systemImage: left > 100 ? "wrench.and.screwdriver" : "exclamationmark.triangle.fill")
+                                        .font(DesignTokens.Typography.status)
+                                        .foregroundStyle(left > 100 ? DesignTokens.Colour.accent : DesignTokens.Colour.warning)
+                                }
+                            }
+                            .swipeActions {
+                                Button(s.done == nil ? "Done" : "Undo") {
+                                    if let i = data.plan.firstIndex(where: { $0.id == s.id }) {
+                                        data.plan[i].done = data.plan[i].done == nil ? Date() : nil
+                                    }
+                                }
+                                .tint(.green)
+                            }
+                        }
+                    }
+                }
                 Section("Maintenance log") {
                     if data.maintenance.isEmpty {
                         Label("No maintenance logged yet — tap + after your first service.",

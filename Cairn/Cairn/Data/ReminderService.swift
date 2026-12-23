@@ -21,6 +21,15 @@ final class ReminderService {
         }
     }
 
+    /// Shown right away (km-based reminders, raised while riding).
+    func notify(title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
     private func schedule(vehicle: String, kind: String, expiry: Date?) {
         guard let expiry else { return }
         let remindDate = Calendar.current.date(byAdding: .day, value: -7, to: expiry) ?? expiry

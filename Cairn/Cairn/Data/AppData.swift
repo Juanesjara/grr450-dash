@@ -28,6 +28,16 @@ struct FuelEntry: Codable, Identifiable {
     var odometerKm: Double
 }
 
+/// A service from the dealer's plan (km, what it includes, approximate price); `done` once it was made.
+struct PlannedService: Codable, Identifiable {
+    var id = UUID()
+    var km: Double
+    var name: String
+    var items: [String]
+    var cost: Double
+    var done: Date? = nil
+}
+
 struct Ride: Codable, Identifiable {
     var id = UUID()
     var date: Date = Date()
@@ -70,6 +80,7 @@ final class AppData: ObservableObject {
     @Published var fuel: [FuelEntry] { didSet { save() } }
     @Published var rides: [Ride] { didSet { save() } }
     @Published var expenses: [Expense] { didSet { save() } }
+    @Published var plan: [PlannedService] { didSet { save() } }
 
     private struct Container: Codable {
         var vehicles: [Vehicle] = []
@@ -77,6 +88,7 @@ final class AppData: ObservableObject {
         var fuel: [FuelEntry] = []
         var rides: [Ride] = []
         var expenses: [Expense] = []
+        var plan: [PlannedService]? = nil   // optional: files written before it existed still decode
     }
 
     private static var url: URL {
@@ -91,6 +103,7 @@ final class AppData: ObservableObject {
         fuel = c.fuel
         rides = c.rides
         expenses = c.expenses
+        plan = c.plan ?? []
         if vehicles.isEmpty {
             vehicles = [Vehicle(name: "Himalayan 450"), Vehicle(name: "Guerrilla 450")]
         }
@@ -102,7 +115,7 @@ final class AppData: ObservableObject {
     private func reload() {
         guard let data = try? Data(contentsOf: Self.url),
               let c = try? JSONDecoder().decode(Container.self, from: data) else { return }
-        vehicles = c.vehicles; maintenance = c.maintenance; fuel = c.fuel; rides = c.rides; expenses = c.expenses
+        vehicles = c.vehicles; maintenance = c.maintenance; fuel = c.fuel; rides = c.rides; expenses = c.expenses; plan = c.plan ?? []
         ReminderService.shared.reschedule(vehicles: vehicles)   // dates edited outside the app
     }
 
@@ -113,8 +126,17 @@ final class AppData: ObservableObject {
         // The bike being ridden: the one with the most km (the others stay as they are).
         if let i = vehicles.indices.max(by: { vehicles[$0].odometerKm < vehicles[$1].odometerKm }) {
             vehicles[i].odometerKm += km
+            // One heads-up when the next service is 100 km away (outside its km the warranty is lost).
+            let odo = vehicles[i].odometerKm
+            if let next = nextService, odo >= next.km - 100, odo - km < next.km - 100 {
+                ReminderService.shared.notify(title: "\(next.name) in \(Int(next.km - odo)) km",
+                                              body: next.items.joined(separator: ", "))
+            }
         }
     }
+
+    /// The first service of the plan not done yet.
+    var nextService: PlannedService? { plan.filter { $0.done == nil }.min { $0.km < $1.km } }
 
     static func logRide(_ rides: inout [Ride], addingKm km: Double, at now: Date) {
         if let i = rides.indices.last, now.timeIntervalSince(rides[i].date) / 60 - rides[i].durationMin < 10 {
@@ -164,7 +186,7 @@ final class AppData: ObservableObject {
     }
 
     private func save() {
-        let c = Container(vehicles: vehicles, maintenance: maintenance, fuel: fuel, rides: rides, expenses: expenses)
+        let c = Container(vehicles: vehicles, maintenance: maintenance, fuel: fuel, rides: rides, expenses: expenses, plan: plan)
         guard let data = try? JSONEncoder().encode(c) else { return }
         try? data.write(to: Self.url, options: .atomic)
         Self.backUp(data)
