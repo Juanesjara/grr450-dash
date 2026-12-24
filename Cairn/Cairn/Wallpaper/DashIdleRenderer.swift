@@ -33,11 +33,19 @@ final class DashIdleRenderer {
     static let lyricsKey = "dashMusicLyrics"
     private static var showsLyrics: Bool { UserDefaults.standard.bool(forKey: lyricsKey) }
 
+    /// Seconds the lyrics run ahead of the song, to make up for the trip to the dash
+    /// (4 fps loop + encoder + Wi-Fi + dash decoder). Tuned by ear from Now Playing.
+    static let lyricsLeadKey = "dashLyricsLead"
+    static let defaultLyricsLead = 0.5
+    private static var lyricsLead: Double {
+        UserDefaults.standard.object(forKey: lyricsLeadKey) as? Double ?? defaultLyricsLead
+    }
+
     /// Changes when the picture does: song, presence of its cover, or the lyric line.
     var nowPlayingRevision: Int {
         npLock.lock(); defer { npLock.unlock() }
         guard Self.showsLyrics, let lyrics else { return npRevision }
-        return npRevision &* 10_000 &+ (lyrics.index(at: clock.position()) ?? -1) &+ 2
+        return npRevision &* 10_000 &+ (lyrics.index(at: clock.position() + Self.lyricsLead) ?? -1) &+ 2
     }
 
     func setLyrics(_ lyrics: Lyrics?, clock: PlaybackClock) {
@@ -80,7 +88,7 @@ final class DashIdleRenderer {
         npLock.lock()
         let np = nowPlaying ?? NowPlaying(title: "No music playing", artist: "", artwork: nil, backdrop: nil, blur: nil)
         let lyrics = Self.showsLyrics ? self.lyrics : nil
-        let position = clock.position()
+        let position = clock.position() + Self.lyricsLead
         npLock.unlock()
         let stripY = DashFrame.size.height - Self.stripHeight
         if let lyrics {
@@ -89,9 +97,11 @@ final class DashIdleRenderer {
             UIRectFill(CGRect(x: 0, y: stripY, width: DashFrame.size.width, height: Self.stripHeight))
             let i = lyrics.index(at: position)
             func line(_ k: Int) -> String { lyrics.lines.indices.contains(k) ? lyrics.lines[k].text : "" }
-            drawCentered(i.map { line($0 - 1) } ?? "", y: 16, size: 17, color: UIColor(white: 1, alpha: 0.5))
-            drawBlock(i.map(line).flatMap { $0.isEmpty ? nil : $0 } ?? "♪", centerY: 121)
-            drawCentered(line((i ?? -1) + 1), y: 198, size: 17, color: UIColor(white: 1, alpha: 0.5))
+            let dim = UIColor(white: 1, alpha: 0.5)
+            drawBlock(i.map { line($0 - 1) } ?? "", centerY: 24, maxHeight: 42, width: 426, size: 17, minSize: 13, color: dim)
+            drawBlock(i.map(line).flatMap { $0.isEmpty ? nil : $0 } ?? "♪", centerY: 121, maxHeight: 146, width: 466,
+                      size: 28, minSize: 18, color: .white)
+            drawBlock(line((i ?? -1) + 1), centerY: 218, maxHeight: 42, width: 426, size: 17, minSize: 13, color: dim)
         } else {
             np.backdrop?.draw(at: .zero)
         }
@@ -100,20 +110,33 @@ final class DashIdleRenderer {
         drawCentered(np.artist, y: textY + 29, size: 16, color: .lightGray)
     }
 
-    /// The line being sung: big, up to three lines, centered on `centerY`.
-    private func drawBlock(_ text: String, centerY: CGFloat) {
+    /// Wrapped text centered on `centerY`, shrunk until all of it fits in `maxHeight`.
+    private func drawBlock(_ text: String, centerY: CGFloat, maxHeight: CGFloat, width: CGFloat,
+                           size: CGFloat, minSize: CGFloat, color: UIColor) {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         style.lineBreakMode = .byWordWrapping
-        let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 28, weight: .bold),
-                                                    .foregroundColor: UIColor.white, .paragraphStyle: style]
-        let width = DashFrame.size.width - 60
-        let fit = (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                                  options: .usesLineFragmentOrigin, attributes: attrs, context: nil)
-        let height = min(ceil(fit.height), 105)
-        (text as NSString).draw(with: CGRect(x: 30, y: centerY - height / 2, width: width, height: height),
+        let fit = Self.fit(text, width: width, maxHeight: maxHeight, size: size, minSize: minSize)
+        let height = min(fit.height, maxHeight)
+        (text as NSString).draw(with: CGRect(x: (DashFrame.size.width - width) / 2, y: centerY - height / 2,
+                                             width: width, height: height),
                                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
-                                attributes: attrs, context: nil)
+                                attributes: [.font: fit.font, .foregroundColor: color, .paragraphStyle: style],
+                                context: nil)
+    }
+
+    /// Largest bold font from `size` down to `minSize` whose wrapped text fits, and the height it takes.
+    static func fit(_ text: String, width: CGFloat, maxHeight: CGFloat,
+                    size: CGFloat, minSize: CGFloat) -> (font: UIFont, height: CGFloat) {
+        var size = size
+        while true {
+            let font = UIFont.systemFont(ofSize: size, weight: .bold)
+            let box = (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                                      options: .usesLineFragmentOrigin,
+                                                      attributes: [.font: font], context: nil)
+            if box.height <= maxHeight || size <= minSize { return (font, ceil(box.height)) }
+            size -= 1
+        }
     }
 
     /// Lyrics background: the cover blurred over the whole screen, darkened so the words read.

@@ -53,6 +53,7 @@ final class MusicNowPlayingController: ObservableObject {
 
     private func recompute() {
         source = Self.activeSource(spotify: spotify.track, apple: apple.track)
+        let previous = track
         switch source {
         case .spotify:
             track = spotify.track; isPlaying = spotify.isPlaying
@@ -64,7 +65,8 @@ final class MusicNowPlayingController: ObservableObject {
             track = nil; isPlaying = false; elapsed = 0; artwork = nil
         }
         if abs(volume - apple.volume) > 0.001 { volume = apple.volume }
-        if elapsed != clock.elapsed || isPlaying != clock.playing {
+        // A new song restarts the count even when it reports the same position (0) as the last one.
+        if elapsed != clock.elapsed || isPlaying != clock.playing || track != previous {
             clock = PlaybackClock(elapsed: elapsed, at: Date(), playing: isPlaying)
         }
         loadLyrics()

@@ -18,6 +18,7 @@ struct NowPlayingSheet: View {
     @ObservedObject var provider: MusicNowPlayingController
     @Environment(\.dismiss) private var dismiss
     @AppStorage(DashIdleRenderer.lyricsKey) private var dashLyrics = false
+    @AppStorage(DashIdleRenderer.lyricsLeadKey) private var lyricsLead = DashIdleRenderer.defaultLyricsLead
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -74,6 +75,11 @@ struct NowPlayingSheet: View {
                 Text("Lyrics").tag(true)
             }
             .pickerStyle(.segmented)
+            if dashLyrics {
+                Stepper("Lyrics ahead: \(lyricsLead, specifier: "%.2f") s", value: $lyricsLead, in: -2...3, step: 0.25)
+                Text("Late on the dash? Tap +. Early? Tap −.")
+                    .font(DesignTokens.Typography.helper).foregroundStyle(.secondary)
+            }
             if dashLyrics, provider.track != nil, provider.lyrics == nil {
                 Text("No synced lyrics for this song (yet): the dash shows the cover.")
                     .font(DesignTokens.Typography.helper).foregroundStyle(.secondary).multilineTextAlignment(.center)

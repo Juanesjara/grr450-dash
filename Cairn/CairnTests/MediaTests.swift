@@ -51,6 +51,16 @@ final class LyricsTests: XCTestCase {
         XCTAssertNil(Lyrics.parse("no timestamps here"))
     }
 
+    func testLongLinesShrinkUntilTheyFit() {
+        func fit(_ text: String) -> (font: UIFont, height: CGFloat) {
+            DashIdleRenderer.fit(text, width: 466, maxHeight: 146, size: 28, minSize: 18)
+        }
+        XCTAssertEqual(fit("short line").font.pointSize, 28)
+        let long = fit(String(repeating: "palabras ", count: 22))   // ~200 characters
+        XCTAssertLessThan(long.font.pointSize, 28)
+        XCTAssertLessThanOrEqual(long.height, 146)
+    }
+
     func testClockCountsOnOnlyWhilePlaying() {
         let start = Date()
         XCTAssertEqual(PlaybackClock(elapsed: 10, at: start, playing: true).position(start + 3), 13)
